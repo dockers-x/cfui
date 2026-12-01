@@ -86,10 +86,8 @@
     --tap: 44px;
     --field-label-h: 28px;
 
-    /* Fonts (Inter is primary, LXGW WenKai only when CJK present) */
-    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    --font-cjk: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "微软雅黑", "Source Han Sans SC", "Noto Sans CJK SC", "LXGW WenKai Screen", sans-serif;
-    --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
     color-scheme: light;
 }
@@ -147,7 +145,6 @@ html {
 
 body {
     font-family: var(--font-sans);
-    font-feature-settings: "cv11", "ss01", "ss03";
     background: var(--bg);
     color: var(--text);
     font-size: var(--fs-base);
@@ -158,10 +155,6 @@ body {
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     transition: background-color 0.18s ease, color 0.18s ease;
-}
-
-:lang(zh), :lang(ja) {
-    font-family: var(--font-sans), var(--font-cjk);
 }
 
 body.modal-open {
@@ -315,6 +308,7 @@ input, select, textarea {
 }
 
 .brand-name {
+    min-width: 0;
     font-size: var(--fs-xl);
     font-weight: 700;
     line-height: 1.2;
@@ -490,6 +484,31 @@ html[data-workspace="local"] #panel-oauth {
         justify-content: space-between;
         flex-wrap: wrap;
     }
+
+    .workspace-link::after {
+        right: auto;
+        left: 0;
+    }
+
+    html[data-workspace="cloudflare"] .workspace-entry {
+        margin-inline-end: auto;
+    }
+
+    html[data-workspace="cloudflare"] .workspace-link {
+        display: inline-flex;
+        width: auto;
+        padding-inline: var(--gap-3);
+        gap: var(--gap-2);
+    }
+
+    html[data-workspace="cloudflare"] .workspace-link-label {
+        position: static;
+        width: auto;
+        height: auto;
+        margin: 0;
+        font-size: var(--fs-sm);
+        font-weight: 600;
+    }
 }
 
 .icon-btn {
@@ -663,16 +682,10 @@ html[data-workspace="local"] #panel-oauth {
    ============================================================ */
 .tabs {
     display: flex;
-    flex-wrap: wrap;
     gap: var(--gap-1);
     border-bottom: 1px solid var(--border);
     margin-bottom: var(--gap-5);
     overflow-x: auto;
-    scrollbar-width: none;
-}
-
-.tabs::-webkit-scrollbar {
-    display: none;
 }
 
 .tab {
@@ -689,7 +702,7 @@ html[data-workspace="local"] #panel-oauth {
     border-radius: 6px 6px 0 0;
     color: var(--text-muted);
     font-size: var(--fs-sm);
-    font-weight: 500;
+    font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
 }
@@ -701,16 +714,14 @@ html[data-workspace="local"] #panel-oauth {
 
 .tab[aria-selected="true"] {
     color: var(--accent-text);
-    font-weight: 600;
 }
 
 .tab[aria-selected="true"]::after {
     position: absolute;
     content: "";
     inset: auto var(--gap-3) 0;
-    height: 3px;
     border-radius: 2px;
-    background: var(--cf-orange);
+    border-bottom: 3px solid var(--cf-orange);
 }
 
 .tab:focus-visible {
@@ -738,9 +749,6 @@ html[data-workspace="local"] #panel-oauth {
 }
 
 @media (max-width: 720px) {
-    .tabs {
-        flex-wrap: nowrap;
-    }
     .tab {
         padding: 0 var(--gap-3);
     }
@@ -1722,19 +1730,19 @@ details.disclosure > .body {
 }
 
 .notice[data-state="ok"] {
-    color: var(--state-ok);
+    color: var(--state-ok-text);
     background: var(--state-ok-soft);
     border-color: transparent;
 }
 
 .notice[data-state="warn"] {
-    color: var(--state-warn);
+    color: var(--state-warn-text);
     background: var(--state-warn-soft);
     border-color: transparent;
 }
 
 .notice[data-state="error"] {
-    color: var(--state-error);
+    color: var(--state-error-text);
     background: var(--state-error-soft);
     border-color: transparent;
 }
@@ -2593,12 +2601,12 @@ details.disclosure > .body {
 }
 
 .s3-badge[data-state="ok"] {
-    color: var(--state-ok);
+    color: var(--state-ok-text);
     background: var(--state-ok-soft);
 }
 
 .s3-badge[data-state="warn"] {
-    color: var(--state-warn);
+    color: var(--state-warn-text);
     background: var(--state-warn-soft);
 }
 
@@ -4672,7 +4680,7 @@ details.disclosure > .body {
     border-radius: 6px;
     background: var(--surface-2);
     border: 1px solid var(--border);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-sm);
     color: var(--text-muted);
     font-family: var(--font-mono);
     cursor: help;
@@ -4749,15 +4757,16 @@ details.disclosure > .body {
 }
 
 .oauth-status .dot {
+    flex: 0 0 8px;
     width: 8px;
     height: 8px;
     border-radius: 999px;
     background: currentColor;
 }
 
-.oauth-status[data-state="ok"] { color: var(--state-ok); }
-.oauth-status[data-state="warn"] { color: var(--state-warn); }
-.oauth-status[data-state="error"] { color: var(--state-error); }
+.oauth-status[data-state="ok"] { color: var(--state-ok-text); }
+.oauth-status[data-state="warn"] { color: var(--state-warn-text); }
+.oauth-status[data-state="error"] { color: var(--state-error-text); }
 
 .oauth-status-action {
     min-height: 24px;
@@ -4778,8 +4787,8 @@ details.disclosure > .body {
 
 .oauth-config-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 12px;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--gap-4) var(--gap-6);
     margin-top: 16px;
 }
 
@@ -4787,15 +4796,8 @@ details.disclosure > .body {
     min-width: 0;
 }
 
-.oauth-config-item--relay {
-    grid-column: 1 / -1;
-}
-
-.oauth-config-item--client {
-    max-width: 720px;
-}
-
 .oauth-config-item--local {
+    grid-column: 1 / -1;
     max-width: 720px;
 }
 
@@ -4873,8 +4875,9 @@ details.disclosure > .body {
 
 .oauth-relay-input {
     width: 100%;
+    min-width: 0;
     min-height: var(--tap);
-    font-size: 0.8rem;
+    font-size: var(--fs-sm);
 }
 
 .oauth-relay-primary-actions {
@@ -4911,7 +4914,7 @@ details.disclosure > .body {
 .oauth-relay-save.is-dirty {
     border-color: var(--cf-orange-strong);
     background: linear-gradient(180deg, #FA8E2E 0%, var(--cf-orange) 100%);
-    color: #fff;
+    color: var(--on-orange);
     box-shadow: 0 1px 2px rgba(224, 112, 16, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
@@ -4980,7 +4983,7 @@ details.disclosure > .body {
 }
 
 .oauth-relay-source-line[data-source="unsaved"] {
-    color: var(--state-warn);
+    color: var(--state-warn-text);
 }
 
 .oauth-relay-source-line[data-source="unsaved"] .oauth-relay-status-dot {
@@ -5005,16 +5008,16 @@ details.disclosure > .body {
 }
 
 .oauth-relay-check-status[data-state="ok"] .oauth-relay-check-text {
-    color: var(--state-ok);
+    color: var(--state-ok-text);
 }
 
 .oauth-relay-check-status[data-state="warn"] .oauth-relay-check-text,
 .oauth-relay-check-status[data-state="loading"] .oauth-relay-check-text {
-    color: var(--state-warn);
+    color: var(--state-warn-text);
 }
 
 .oauth-relay-check-status[data-state="error"] .oauth-relay-check-text {
-    color: var(--state-error);
+    color: var(--state-error-text);
 }
 
 .oauth-relay-check-detail {
@@ -5067,12 +5070,12 @@ details.disclosure > .body {
 }
 
 .oauth-relay-default-action {
-    color: var(--cf-orange-strong);
+    color: var(--accent-text);
 }
 
 .oauth-relay-default-action:hover,
 .oauth-relay-self-host-action:hover {
-    color: var(--cf-orange-strong);
+    color: var(--accent-text);
     background: color-mix(in srgb, var(--cf-orange) 8%, transparent);
 }
 
@@ -5320,6 +5323,13 @@ details.disclosure > .body {
     font-size: 0.78rem;
     line-height: 1.55;
     white-space: pre;
+}
+
+.oauth-worker-script-body:focus-visible,
+.oauth-worker-guide:focus-visible,
+.oauth-worker-script-code:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: -2px;
 }
 
 .oauth-scope-list {
@@ -6669,10 +6679,6 @@ details.oauth-form-section > summary {
         justify-content: flex-start;
     }
 
-    .oauth-relay-input-row {
-        grid-template-columns: minmax(0, 1fr) auto;
-    }
-
     .oauth-relay-primary-actions {
         width: auto;
         justify-content: flex-end;
@@ -6738,16 +6744,6 @@ details.oauth-form-section > summary {
 
     .oauth-media-frame--pdf {
         min-height: 360px;
-    }
-}
-
-@media (max-width: 540px) {
-    .oauth-relay-input-row {
-        grid-template-columns: 1fr;
-    }
-
-    .oauth-relay-primary-actions {
-        justify-content: flex-start;
     }
 }
 

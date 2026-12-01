@@ -2688,7 +2688,6 @@
             const text = login.querySelector('.text');
             if (text) text.textContent = status?.logged_in ? t('oauth_add_identity') : t('oauth_sign_in');
             login.title = status?.logged_in ? t('oauth_add_identity_fresh_hint') : t('oauth_sign_in');
-            login.setAttribute('aria-label', login.title);
         }
         if (logout) {
             logout.hidden = !status?.logged_in;
@@ -11491,7 +11490,7 @@
 
     function canSeeResource(definition) {
         if (definition.public) return true;
-        if (!state.oauth.status?.logged_in) return true;
+        if (!state.oauth.status?.logged_in) return false;
         if (definition.needsZone && !canRead('zones')) return false;
         if (definition.anyFeature) return definition.anyFeature.some(canRead);
         return canRead(definition.feature);

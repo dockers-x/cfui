@@ -4,8 +4,11 @@ other = "Cloudflare"
 [oauth_console_title]
 other = "Cloudflare コンソール"
 
+[oauth_access]
+other = "Cloudflare へのアクセス"
+
 [oauth_console_subtitle]
-other = "OAuth で Cloudflare アカウントリソースを管理します。ローカル cfui ツールは別のワークスペースにあります。"
+other = "OAuth でサインインして Cloudflare のリソースを管理します。"
 
 [oauth_sign_in]
 other = "サインイン"

@@ -18,22 +18,6 @@
         }
     </script>
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="preconnect" href="https://cdn.jsdelivr.net">
-
-    <link rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
-        media="print" onload="this.media='all'">
-    <link rel="stylesheet"
-        href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-screen-webfont@1.1.0/style.css"
-        media="print" onload="this.media='all'">
-    <noscript>
-        <link rel="stylesheet"
-            href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-        <link rel="stylesheet"
-            href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-screen-webfont@1.1.0/style.css">
-    </noscript>
     <link rel="stylesheet" href="/boot.css">
     <link rel="stylesheet" href="/style.css">
 </head>
@@ -70,8 +54,10 @@
                     </svg>
                 </div>
                 <div class="brand-text">
-                    <span class="brand-name brand-name--local" data-i18n="app_title">CloudFlared UI</span>
-                    <span class="brand-name brand-name--cloudflare" data-i18n="oauth_console_title">Cloudflare Console</span>
+                    <h1 class="brand-name" tabindex="-1">
+                        <span class="brand-name--local" data-i18n="app_title">CloudFlared UI</span>
+                        <span class="brand-name--cloudflare" data-i18n="oauth_console_title">Cloudflare Console</span>
+                    </h1>
                     <span class="brand-meta">
                         <span id="version-info" class="version-tip" tabindex="0" aria-label="Version"></span>
                     </span>
@@ -138,8 +124,8 @@
                     <div class="card">
                         <div class="card-header oauth-hero">
                             <div class="card-header-text">
-                                <h2 class="card-title" data-i18n="oauth_console_title">Cloudflare Console</h2>
-                                <p class="card-subtitle" data-i18n="oauth_console_subtitle">Manage Cloudflare account resources through OAuth. Local cfui tools stay in the separate workspace.</p>
+                                <h2 class="card-title" data-i18n="oauth_access">Cloudflare access</h2>
+                                <p class="card-subtitle" data-i18n="oauth_console_subtitle">Sign in with OAuth to manage Cloudflare resources.</p>
                             </div>
                             <div class="btn-row">
                                 <button id="oauth-login" type="button" class="btn btn--primary">
@@ -152,14 +138,14 @@
                         <div class="card-body">
                             <div id="oauth-status" class="oauth-status" data-state="idle">
                                 <span class="dot"></span>
-                                <span class="text" data-i18n="oauth_status_checking">Checking OAuth status...</span>
+                                <span class="text" role="status" data-i18n="oauth_status_checking">Checking OAuth status...</span>
                             </div>
                             <div class="oauth-config-grid">
-                                <div class="oauth-config-item oauth-config-item--client">
+                                <div class="oauth-config-item">
                                     <div class="meta-label" data-i18n="oauth_client_id">OAuth Client ID</div>
                                     <div id="oauth-client-id" class="oauth-client-id-control"></div>
                                 </div>
-                                <div class="oauth-config-item oauth-config-item--relay">
+                                <div class="oauth-config-item">
                                     <div class="meta-label" data-i18n="oauth_relay_callback">OAuth redirect callback URL</div>
                                     <div id="oauth-relay-url" class="oauth-relay-control"></div>
                                 </div>
@@ -169,7 +155,7 @@
                                 </div>
                             </div>
                             <div id="oauth-setup-guide" class="oauth-setup-guide" hidden></div>
-                            <div id="oauth-scope-list" class="oauth-scope-list" aria-label="Granted scopes"></div>
+                            <div id="oauth-scope-list" class="oauth-scope-list"></div>
                         </div>
                     </div>
 
@@ -203,18 +189,18 @@
                                 </div>
                             </div>
                             <div class="card-body">
-                                <div class="oauth-resource-tabs" role="tablist" aria-label="Cloudflare resources">
+                                <div class="oauth-resource-tabs" role="group" aria-labelledby="oauth-resource-title">
                                     <button type="button" class="oauth-resource-tab" data-oauth-resource="overview" aria-pressed="true" data-i18n="oauth_overview">Overview</button>
-                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="zones" aria-pressed="false" data-i18n="oauth_zones">Zones</button>
-                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="dns" aria-pressed="false" data-i18n="oauth_dns">DNS</button>
-                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="tunnels" aria-pressed="false" data-i18n="oauth_tunnels">Tunnels</button>
-                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="workers" aria-pressed="false" data-i18n="oauth_workers">Workers</button>
-                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="storage" aria-pressed="false" data-i18n="oauth_storage">Storage</button>
-                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="usage" aria-pressed="false" data-i18n="oauth_usage">Usage</button>
-                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="snippets" aria-pressed="false" data-i18n="oauth_snippets">Snippets</button>
-                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="waf" aria-pressed="false" data-i18n="oauth_waf">WAF</button>
-                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="analytics" aria-pressed="false" data-i18n="oauth_analytics">Analytics</button>
-                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="settings" aria-pressed="false" data-i18n="oauth_zone_settings">Settings</button>
+                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="zones" aria-pressed="false" data-i18n="oauth_zones" hidden>Zones</button>
+                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="dns" aria-pressed="false" data-i18n="oauth_dns" hidden>DNS</button>
+                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="tunnels" aria-pressed="false" data-i18n="oauth_tunnels" hidden>Tunnels</button>
+                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="workers" aria-pressed="false" data-i18n="oauth_workers" hidden>Workers</button>
+                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="storage" aria-pressed="false" data-i18n="oauth_storage" hidden>Storage</button>
+                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="usage" aria-pressed="false" data-i18n="oauth_usage" hidden>Usage</button>
+                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="snippets" aria-pressed="false" data-i18n="oauth_snippets" hidden>Snippets</button>
+                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="waf" aria-pressed="false" data-i18n="oauth_waf" hidden>WAF</button>
+                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="analytics" aria-pressed="false" data-i18n="oauth_analytics" hidden>Analytics</button>
+                                    <button type="button" class="oauth-resource-tab" data-oauth-resource="settings" aria-pressed="false" data-i18n="oauth_zone_settings" hidden>Settings</button>
                                     <button type="button" class="oauth-resource-tab" data-oauth-resource="status" aria-pressed="false" data-i18n="oauth_cloudflare_status">Status</button>
                                 </div>
                                 <div id="oauth-resource-body" class="oauth-resource-body"></div>
@@ -266,7 +252,6 @@
                     <div class="card-header">
                         <div class="card-header-text">
                             <h2 class="card-title" data-i18n="tunnel_config">Tunnel Configuration</h2>
-                            <p class="card-subtitle" data-i18n="tunnel_config_subtitle">Manage your Cloudflare Tunnel connection</p>
                         </div>
                     </div>
                     <div class="card-body tunnel-editor">
@@ -773,7 +758,7 @@
                         </div>
 
                         <div class="form-field">
-                            <label data-i18n="mcp_endpoint">Endpoint</label>
+                            <label for="mcp-endpoint" data-i18n="mcp_endpoint">Endpoint</label>
                             <input type="text" id="mcp-endpoint" class="input" readonly value="/mcp">
                         </div>
 
@@ -1491,8 +1476,8 @@
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
-            <div class="modal-body oauth-worker-script-body">
-                <div class="oauth-worker-guide">
+            <div class="modal-body oauth-worker-script-body" role="region" aria-labelledby="oauth-worker-script-title" tabindex="0">
+                <div class="oauth-worker-guide" role="region" aria-labelledby="oauth-worker-steps-title" tabindex="0">
                     <p class="oauth-worker-summary" data-i18n="oauth_worker_self_host_summary">The OAuth app needs one Redirect callback URL. Use the provided domain when you do not need a script; self-host by deploying this Worker and switching to your Worker /oauth/callback URL.</p>
                     <div class="oauth-worker-choice-list">
                         <div class="oauth-worker-choice oauth-worker-choice--provided">
@@ -1512,7 +1497,7 @@
                         <code class="mono">https://&lt;your-worker-domain&gt;/oauth/callback</code>
                     </div>
                     <div class="oauth-worker-steps">
-                        <div class="oauth-worker-steps-title" data-i18n="oauth_worker_self_host_steps_title">Self-host steps</div>
+                        <div id="oauth-worker-steps-title" class="oauth-worker-steps-title" data-i18n="oauth_worker_self_host_steps_title">Self-host steps</div>
                         <ol>
                             <li data-i18n="oauth_worker_self_host_step_deploy">Create a Worker, paste the script, and deploy.</li>
                             <li data-i18n="oauth_worker_self_host_step_callback">Register your Worker /oauth/callback URL in the Cloudflare OAuth client.</li>
@@ -1521,11 +1506,11 @@
                         </ol>
                     </div>
                     <div class="oauth-worker-script-heading">
-                        <span data-i18n="oauth_worker_script_entry">Self-host Worker script</span>
+                        <span id="oauth-worker-code-label" data-i18n="oauth_worker_script_entry">Self-host Worker script</span>
                         <code class="mono">/cloudflare-oauth-worker.js</code>
                     </div>
                 </div>
-                <pre id="oauth-worker-script-content" class="oauth-worker-script-code mono"></pre>
+                <pre id="oauth-worker-script-content" class="oauth-worker-script-code mono" role="region" aria-labelledby="oauth-worker-code-label" tabindex="0"></pre>
             </div>
             <div class="modal-foot">
                 <button type="button" class="btn btn--ghost" id="oauth-worker-script-open" data-i18n="open">Open</button>
@@ -1813,7 +1798,7 @@
                 </label>
             </div>
             <div class="modal-foot">
-                <button type="button" class="btn btn--ghost" data-close-dialog data-i18n="cancel">Cancel</button>
+                <button type="button" class="btn btn--ghost" id="confirm-cancel" data-close-dialog data-i18n="cancel">Cancel</button>
                 <button type="button" class="btn btn--danger" id="confirm-ok">
                     <span class="spinner" aria-hidden="true"></span>
                     <span class="text" id="confirm-ok-text" data-i18n="confirm">Confirm</span>
@@ -1823,8 +1808,8 @@
     </div>
 
     <!-- Language menu -->
-    <div id="lang-menu" class="modal-backdrop" hidden>
-        <div class="modal language-dialog" role="dialog" aria-modal="true" aria-labelledby="language-title">
+    <div id="lang-menu" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="language-title" hidden>
+        <div class="modal language-dialog">
             <div class="modal-head">
                 <h2 id="language-title" data-i18n="language_choose">Choose language</h2>
                 <button type="button" class="icon-btn" data-close-dialog aria-label="Close" title="Close" data-i18n-attr="aria-label|toast_close;title|toast_close">

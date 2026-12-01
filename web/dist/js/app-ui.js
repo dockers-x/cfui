@@ -81,11 +81,35 @@
 
     /* ---- Dialog ---- */
 
+    const inertDialogSiblings = new Set();
+
+    function syncDialogBackground() {
+        for (const sibling of inertDialogSiblings) sibling.inert = false;
+        inertDialogSiblings.clear();
+
+        for (let branch = state.activeDialog; branch && branch !== document.body; branch = branch.parentElement) {
+            for (const sibling of branch.parentElement.children) {
+                if (sibling === branch || sibling.id === 'toast-viewport' || sibling.inert) continue;
+                sibling.inert = true;
+                inertDialogSiblings.add(sibling);
+            }
+        }
+        document.body.classList.toggle('modal-open', !!state.activeDialog);
+    }
+
+    function dialogControls(dialog) {
+        return $$('a[href], button, input, select, textarea, summary, [tabindex]', dialog)
+            .filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length > 0);
+    }
+
     function openDialog(dialog, options = {}) {
         if (!dialog) return;
-        if (state.activeDialog && state.activeDialog !== dialog) {
+        if (state.activeDialog === dialog) {
+            options.initialFocus?.focus({ preventScroll: true });
+            return;
+        }
+        if (state.activeDialog) {
             if (options.stack) {
-                if (!Array.isArray(state.dialogStack)) state.dialogStack = [];
                 state.dialogStack.push({ dialog: state.activeDialog, lastFocused: state.lastFocused });
             } else {
                 closeDialog(state.activeDialog);
@@ -94,12 +118,11 @@
         state.lastFocused = document.activeElement;
         state.activeDialog = dialog;
         dialog.hidden = false;
-        document.body.classList.add('modal-open');
-        setTimeout(() => {
-            if (state.activeDialog !== dialog || dialog.hidden) return;
-            const target = options.initialFocus || dialog.querySelector('input, select, textarea, button');
-            target?.focus();
-        }, 0);
+        syncDialogBackground();
+        const controls = dialogControls(dialog);
+        const target = options.initialFocus || controls.find((el) => el.matches('input, select, textarea')) || controls[0];
+        if (!target) dialog.tabIndex = -1;
+        (target || dialog).focus({ preventScroll: true });
     }
 
     function closeDialog(dialog) {
@@ -107,22 +130,28 @@
         const focusTarget = state.lastFocused;
         const wasActive = state.activeDialog === dialog;
         dialog.hidden = true;
-        if (wasActive) {
-            state.activeDialog = null;
-            if (state.confirmResolver) { state.confirmResolver(false); state.confirmResolver = null; }
-            const previous = Array.isArray(state.dialogStack) ? state.dialogStack.pop() : null;
-            if (previous?.dialog && !previous.dialog.hidden) {
-                state.activeDialog = previous.dialog;
-                state.lastFocused = previous.lastFocused || null;
-            }
+        if (dialog.id === 'confirm-dialog' && state.confirmResolver) {
+            state.confirmResolver(false);
+            state.confirmResolver = null;
         }
-        if (!$$('.modal-backdrop').some((d) => !d.hidden)) document.body.classList.remove('modal-open');
-        if (state.activeDialog) {
-            if (focusTarget?.focus && state.activeDialog.contains(focusTarget)) {
-                focusTarget.focus();
-            } else {
-                state.activeDialog.querySelector('input, select, textarea, button')?.focus();
+        if (!wasActive) {
+            const index = state.dialogStack.findIndex((entry) => entry.dialog === dialog);
+            if (index >= 0) {
+                const [closed] = state.dialogStack.splice(index, 1);
+                const next = state.dialogStack[index];
+                if (next) next.lastFocused = closed.lastFocused;
+                else state.lastFocused = closed.lastFocused;
             }
+            return;
+        }
+
+        const previous = state.dialogStack.pop();
+        state.activeDialog = previous?.dialog || null;
+        state.lastFocused = previous?.lastFocused || null;
+        syncDialogBackground();
+        if (state.activeDialog) {
+            if (state.activeDialog.contains(focusTarget)) focusTarget?.focus();
+            if (!state.activeDialog.contains(document.activeElement)) dialogControls(state.activeDialog)[0]?.focus();
         } else if (focusTarget?.focus) {
             focusTarget.focus();
         }
@@ -134,10 +163,10 @@
             if (!dialog.hidden) hadOpenDialog = true;
             dialog.hidden = true;
         });
-        document.body.classList.remove('modal-open');
         state.activeDialog = null;
         state.dialogStack = [];
         state.lastFocused = null;
+        syncDialogBackground();
         if (state.confirmResolver) {
             state.confirmResolver(false);
             state.confirmResolver = null;
@@ -148,6 +177,7 @@
     function prepareConfirm({ title, message, okText, okClass = 'btn--danger' }) {
         const dialog = $('confirm-dialog');
         if (!dialog) return null;
+        if (state.confirmResolver) state.confirmResolver(false);
         $('confirm-title').textContent = title || t('confirm_title');
         $('confirm-message').textContent = message || '';
         $('confirm-ok').className = `btn ${okClass}`;
@@ -162,7 +192,7 @@
             const dialog = prepareConfirm(options);
             if (!dialog) return resolve(false);
             state.confirmResolver = resolve;
-            openDialog(dialog, { stack: true });
+            openDialog(dialog, { stack: true, initialFocus: $('confirm-cancel') });
         });
     }
 
@@ -179,7 +209,7 @@
                 confirmed,
                 optionChecked: option ? option.checked : !!optionChecked,
             });
-            openDialog(dialog, { stack: true });
+            openDialog(dialog, { stack: true, initialFocus: $('confirm-cancel') });
         });
     }
 
@@ -218,13 +248,21 @@
         return $$('.tab').filter((tab) => tab.dataset.tab !== 'oauth' && !tab.hidden);
     }
 
+    function revealLocalTab(list, tab) {
+        if (!tab) return;
+        const { left, right } = tab.getBoundingClientRect();
+        const bounds = list.getBoundingClientRect();
+        if (left < bounds.left) list.scrollLeft += left - bounds.left;
+        else if (right > bounds.right) list.scrollLeft += right - bounds.right;
+    }
+
     function activateTab(name) {
         if (name === 'oauth') {
             setWorkspace('cloudflare');
             return true;
         }
-        const tab = document.querySelector(`.tab[data-tab="${name}"]`);
-        if (!tab || tab.hidden || tab.dataset.tab === 'oauth') return false;
+        const tab = visibleLocalTabs().find((candidate) => candidate.dataset.tab === name);
+        if (!tab) return false;
         if (currentWorkspace() !== 'local') setWorkspace('local');
         $$('.tab').forEach((t_) => {
             const sel = t_ === tab;
@@ -232,6 +270,7 @@
             t_.tabIndex = sel ? 0 : -1;
         });
         $$('.tab-panel').forEach((p) => { p.hidden = p.id !== `panel-${name}`; });
+        revealLocalTab(tab.parentElement, tab);
         localStorage.setItem('lastLocalTab', name);
         localStorage.setItem('lastTab', name);
         document.dispatchEvent(new CustomEvent('tabchange', { detail: { name } }));
@@ -328,20 +367,22 @@
                 return;
             }
             if (e.key !== 'Tab') return;
-            const focusable = $$('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-                state.activeDialog).filter((el) => el.offsetParent !== null);
-            if (!focusable.length) return;
+            const focusable = dialogControls(state.activeDialog);
+            if (!focusable.length) { e.preventDefault(); return; }
             const first = focusable[0], last = focusable[focusable.length - 1];
-            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+            const active = document.activeElement;
+            if (e.shiftKey && (active === first || !focusable.includes(active))) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && (active === last || !focusable.includes(active))) { e.preventDefault(); first.focus(); }
         });
 
         /* Dialog backdrop / close-button click */
         document.addEventListener('click', (e) => {
             const workspaceLink = e.target.closest('[data-workspace-link]');
             if (workspaceLink) {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                 e.preventDefault();
                 setWorkspace(workspaceLink.dataset.workspaceTarget);
+                document.querySelector('.brand-name')?.focus({ preventScroll: true });
                 return;
             }
             const close = e.target.closest('[data-close-dialog]');
@@ -358,6 +399,11 @@
         });
 
         /* Tabs click */
+        const localTabList = document.querySelector('.tabs');
+        if (localTabList && typeof ResizeObserver === 'function') {
+            const observer = new ResizeObserver(() => revealLocalTab(localTabList, localTabList.querySelector('[aria-selected="true"]')));
+            observer.observe(localTabList);
+        }
         document.addEventListener('click', (e) => {
             const tab = e.target.closest('.tab');
             if (tab && !tab.hidden) { e.preventDefault(); activateTab(tab.dataset.tab); }
@@ -366,15 +412,20 @@
         /* Tabs keyboard */
         document.addEventListener('keydown', (e) => {
             if (!e.target.classList?.contains('tab')) return;
-            if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                e.preventDefault();
-                const tabs = $$('.tab').filter((t_) => !t_.hidden);
-                if (!tabs.length) return;
-                const idx = tabs.indexOf(e.target);
-                const next = e.key === 'ArrowRight' ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length;
-                tabs[next].focus();
-                activateTab(tabs[next].dataset.tab);
+            const tabs = visibleLocalTabs();
+            const index = tabs.indexOf(e.target);
+            if (index < 0) return;
+            let next;
+            switch (e.key) {
+                case 'Home': next = tabs[0]; break;
+                case 'End': next = tabs.at(-1); break;
+                case 'ArrowLeft': next = tabs[(index - 1 + tabs.length) % tabs.length]; break;
+                case 'ArrowRight': next = tabs[(index + 1) % tabs.length]; break;
+                default: return;
             }
+            e.preventDefault();
+            activateTab(next.dataset.tab);
+            next.focus({ preventScroll: true });
         });
 
         /* Header actions */

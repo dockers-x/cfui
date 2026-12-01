@@ -4,8 +4,11 @@ other = "Cloudflare"
 [oauth_console_title]
 other = "Cloudflare 控制台"
 
+[oauth_access]
+other = "Cloudflare 登录"
+
 [oauth_console_subtitle]
-other = "通过 OAuth 管理 Cloudflare 账号资源。本机 cfui 工具保留在独立工作台。"
+other = "通过 OAuth 登录后管理 Cloudflare 资源。"
 
 [oauth_sign_in]
 other = "登录"
