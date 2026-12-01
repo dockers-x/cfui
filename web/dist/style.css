@@ -6877,7 +6877,7 @@ details.oauth-form-section > summary {
     text-underline-offset: 3px;
 }
 
-/* Keep all mobile header controls together; long protocol sets wrap within the pill. */
+/* Keep mobile header controls on one row and allow long status translations to wrap. */
 @media (max-width: 480px) {
     .header-actions {
         display: grid;
@@ -6896,13 +6896,15 @@ details.oauth-form-section > summary {
         grid-template-columns: 8px minmax(0, 1fr) 44px;
         gap: 6px;
         min-width: 0;
+        min-height: var(--tap);
+        height: auto;
         padding: 0 8px;
-        font-size: 12px;
+        line-height: 1.25;
     }
     .header-actions .status-pill .text {
         min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
     .header-actions .status-pill .proto {
         width: 44px;
@@ -6912,32 +6914,6 @@ details.oauth-form-section > summary {
     }
 
 }
-@media (max-width: 360px) {
-    .header-actions .status-pill {
-        grid-template-columns: 8px minmax(0, 1fr);
-        height: auto;
-        min-height: 44px;
-        padding-block: 6px;
-        row-gap: 4px;
-    }
-    .header-actions .status-pill .proto {
-        grid-column: 1 / -1;
-        width: 100%;
-        min-width: 44px;
-        min-height: 44px;
-        padding: 3px 0 0;
-        border-left: 0;
-    }
-    .header-actions .status-pill .proto::before {
-        left: 50%;
-        top: 0;
-        width: 20px;
-        height: 1px;
-        transform: translateX(-50%);
-    }
-}
-
-
 /* Three staggered bars follow the supplied loading reference. */
 .protocol-loader {
     display: inline-block;

@@ -40,6 +40,7 @@
             });
         });
         updateWorkspaceChrome();
+        revealSelectedLocalTab(document.querySelector('.tabs'));
     }
 
     function applyLogTranslations() {
@@ -256,6 +257,10 @@
         else if (right > bounds.right) list.scrollLeft += right - bounds.right;
     }
 
+    function revealSelectedLocalTab(list) {
+        if (list?.clientWidth) revealLocalTab(list, list.querySelector('[aria-selected="true"]'));
+    }
+
     function activateTab(name) {
         if (name === 'oauth') {
             setWorkspace('cloudflare');
@@ -401,7 +406,7 @@
         /* Tabs click */
         const localTabList = document.querySelector('.tabs');
         if (localTabList && typeof ResizeObserver === 'function') {
-            const observer = new ResizeObserver(() => revealLocalTab(localTabList, localTabList.querySelector('[aria-selected="true"]')));
+            const observer = new ResizeObserver(() => revealSelectedLocalTab(localTabList));
             observer.observe(localTabList);
         }
         document.addEventListener('click', (e) => {
