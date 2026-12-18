@@ -59,8 +59,8 @@ github.com/cloudflare/backoff v0.0.0-20240920015135-e46b80a3a7d0 h1:pRcxfaAlK0vR
 github.com/cloudflare/backoff v0.0.0-20240920015135-e46b80a3a7d0/go.mod h1:rzgs2ZOiguV6/NpiDgADjRLPNyZlApIWxKpkT+X8SdY=
 github.com/cloudflare/cloudflare-go v0.119.0 h1:E1Qaf8AbXrNA5tBhYYpvH2NsPfpUtTpeG2A9SCJhlbE=
 github.com/cloudflare/cloudflare-go v0.119.0/go.mod h1:Ds6urDwn/TF2uIU24mu7H91xkKP8gSAHxQ44DSZgVmU=
-github.com/cloudflare/cloudflared v0.0.0-20261216191746-95a2e917c062 h1:z107J5i9FCs2QVdjVderE+2/jm/UzQCevYt4VCrGphs=
-github.com/cloudflare/cloudflared v0.0.0-20261216191746-95a2e917c062/go.mod h1:RhfsrdqlOI6dY7LeELZWlYybq9lKJLBQSDKwWrjqen4=
+github.com/cloudflare/cloudflared v0.0.0-20261217131526-73fc76dfd2d2 h1:thGZtiNYO3cHuArLgXUHHot1sWSNfbk7zbH04BDFR9c=
+github.com/cloudflare/cloudflared v0.0.0-20261217131526-73fc76dfd2d2/go.mod h1:ZO47IIdONok9TQhNLYaPGpQNVZXVuK33a6/QSX8LKBQ=
 github.com/cloudflare/quic-go v0.0.0-20261201204347-3d60640f24e2 h1:/BxFR6BXPkvL7cqhRvCjW5aySpH5zJBK1IWbzT18PdI=
 github.com/cloudflare/quic-go v0.0.0-20261201204347-3d60640f24e2/go.mod h1:RAro2j2yN9a9EiPACLHT9IB2NXCvGQmmo/alT0yYI0w=
 github.com/coreos/go-oidc/v3 v3.17.0 h1:hWBGaQfbi0iVviX4ibC7bk8OKT5qNr4klBaCHVNvehc=

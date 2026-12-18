@@ -1,6 +1,6 @@
 module cfui
 
-go 1.27.4
+go 1.27.5
 
 require (
 	entgo.io/ent v0.14.6
@@ -10,7 +10,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1
 	github.com/cloudflare/backoff v0.0.0-20240920015135-e46b80a3a7d0
 	github.com/cloudflare/cloudflare-go v0.119.0
-	github.com/cloudflare/cloudflared v0.0.0-20261216191746-95a2e917c062
+	github.com/cloudflare/cloudflared v0.0.0-20261217131526-73fc76dfd2d2
 	github.com/fclairamb/afero-s3 v0.5.1
 	github.com/google/uuid v1.6.0
 	github.com/lib-x/aferodav v0.2.0
