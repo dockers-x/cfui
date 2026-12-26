@@ -391,6 +391,60 @@ other = "Actions"
 [service_required]
 other = "Service is required"
 
+[route_saved_title]
+other = "Saved locally"
+
+[route_disable]
+other = "Disable"
+
+[route_enable]
+other = "Enable"
+
+[route_forget]
+other = "Delete copy"
+
+[route_disable_title]
+other = "Disable {route}?"
+
+[route_disable_body]
+other = "CFUI will save a local copy and remove this rule from the tunnel. Other rules may still match requests."
+
+[route_dns_keep]
+other = "DNS will be kept."
+
+[route_remove_dns]
+other = "Also remove this tunnel’s CNAME and restore it on enable"
+
+[route_forget_title]
+other = "Delete the copy of {route}?"
+
+[route_forget_body]
+other = "You won’t be able to restore this copy. Live rules and DNS will not change."
+
+[route_already_active]
+other = "Host and path already active"
+
+[route_dns_restore]
+other = "On enable, restore the tunnel CNAME if missing."
+
+[route_dns_check]
+other = "Verify the active rule and DNS before retrying."
+
+[route_retry_dns]
+other = "Retry DNS"
+
+[route_disabled]
+other = "Rule disabled and saved locally"
+
+[route_enabled]
+other = "Rule enabled"
+
+[route_forgotten]
+other = "Local copy deleted"
+
+[route_unconfirmed]
+other = "Update not confirmed. Reload to check the current state."
+
 [tunnel_rule_added]
 other = "Tunnel rule added"
 

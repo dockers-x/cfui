@@ -27,6 +27,7 @@ Web UI 已内置在二进制文件中。配置保存在数据目录下的本地 
   - 通过 Account ID 和 Tunnel ID 加载已有 Tunnel。API 凭据共用，Account ID 和 Tunnel ID 可以按 tunnel 配置分别保存。
   - 可以通过 Cloudflare API 读取 Tunnel 名称，并在本地配置仍是自动生成名称时自动写回。
   - 添加、编辑和删除 public hostname 规则，支持 hostname、path、服务类型、服务地址、Host Header、Origin Server Name 和 TLS 校验选项。
+  - 可以临时禁用单条路由，保留高级源站设置，之后从 **本地保存的规则** 重新启用。
   - 检测每条 public hostname 的 Cloudflare DNS 指向和源站连通性，并显示单条结果及精简的成功/异常统计。
   - 能在可解析时从所选 Tunnel token 自动带出 Account ID 和 Tunnel ID。
   - 在执行 Cloudflare 管理操作前，可以校验 API 权限。
@@ -191,6 +192,14 @@ cfui 可以保存多个 tunnel 配置。每个配置包含一个本地运行 tok
 - 远程 Tunnel 管理会使用所选配置的 Account ID 和 Tunnel ID，并复用共享的 Cloudflare API 凭据。
 - 如果某个配置没有填写 Account ID 或 Tunnel ID，cfui 会尝试从该配置的 tunnel token 中解码。
 - S3 WebDAV 的 Cloudflare Tunnel 发布使用保留下来的默认 tunnel 配置，用于兼容旧接口和默认集成。
+
+### 临时禁用远程路由
+
+在 `/local` 的 **远程 Tunnel 管理** 中选择隧道，点击规则旁的 **禁用**。cfui 先在本地保存完整规则和原位置，再从 Cloudflare 移除规则。点击 **启用** 可恢复规则，末尾的兜底规则始终保留，不能禁用。**删除副本** 只影响本地。副本保存在 `DATA_DIR/data.db`，重启后仍在，不包含在 JSON 配置导出中，请持久化并备份数据目录。
+
+- 默认保留 DNS。仅当主机名不是通配符、没有其他规则共用，且只有一条指向当前隧道的 CNAME 时，才可选择同时删除该记录。启用时若记录缺失会重建，不会覆盖冲突记录。若规则已生效但 DNS 恢复失败，核对记录后点击 **重试 DNS**。
+- 在线连接器收到新配置后，新请求按新规则处理，不必重启。配置下发和 DNS 缓存更新需要时间，既有连接可能继续，请求也可能匹配其他规则。**禁用单条规则不等于封锁访问。**
+- 避免同时在其他控制台编辑同一隧道。若更新结果不明确，请重新加载，对比线上规则与本地副本后再决定是否删除。
 
 ## Cloudflare API 权限
 
@@ -481,6 +490,8 @@ ${LOG_DIR}
 - `/webdav/*`
 
 远程 Tunnel 管理接口支持可选的 `tunnel_key` 查询参数，例如 `/api/tunnel-manager/config?tunnel_key=office`，因此可以管理任意已保存配置的远程 ingress 规则。`GET /api/tunnel-manager/tunnel?tunnel_key=office` 可读取 Cloudflare Tunnel 元数据，例如 tunnel 名称。
+
+`POST /api/tunnel-manager/entries/state?tunnel_key=office` 需传入最新配置的 `tunnel_id` 和 `version`。`action: "disable"` 使用 `entries` 中的 `index`，可选 `remove_dns: true`；`action: "enable"` 或 `"forget"` 使用 `disabled_entries` 中的 `id`。收到 HTTP 409 时请重新加载，响应中的 `warning` 提示 DNS 操作未完全成功。
 
 OAuth Cloudflare 接口：
 

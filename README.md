@@ -27,6 +27,7 @@ The web UI is built into the binary. Configuration is stored in a local SQLite d
   - Load an existing tunnel by Account ID and Tunnel ID. API credentials are shared, while Account ID and Tunnel ID can be stored per tunnel profile.
   - Read the Cloudflare Tunnel name through the Cloudflare API and apply it to a profile when the local profile is still using an auto-generated name.
   - Add, edit, and delete public hostname rules with hostname, path, service type, service URL, host header, origin server name, and TLS verification options.
+  - Disable a route without losing its advanced origin settings, then enable it again from **Saved locally**.
   - Check each public hostname's Cloudflare DNS mapping and origin connectivity, with per-rule results and compact success/issue statistics.
   - Decode Account ID and Tunnel ID from the selected tunnel token when possible.
   - Verify Cloudflare API permissions before using Cloudflare-managed operations.
@@ -191,6 +192,14 @@ cfui can store multiple tunnel profiles. A tunnel profile contains the local clo
 - Remote Tunnel Manager uses the selected profile's Account ID and Tunnel ID with the shared Cloudflare API credentials.
 - If a profile's Account ID or Tunnel ID is blank, cfui tries to decode them from that profile's tunnel token.
 - S3 WebDAV Cloudflare Tunnel publishing uses the current tunnel profile retained for legacy integrations.
+
+### Temporarily disable a remote route
+
+In **Remote Tunnel Manager** on `/local`, select a tunnel and choose **Disable** on a rule. cfui saves the full rule and its position before removing it from Cloudflare. **Enable** restores it before the final catch-all, which cannot be disabled. **Delete copy** only discards the local backup. Saved rules survive restarts in `DATA_DIR/data.db`, not in the JSON configuration export. Persist and back up the data directory.
+
+- DNS is kept by default. You can opt to remove a single CNAME pointing to this tunnel for an unshared, non-wildcard hostname. Enabling recreates it if missing, without overwriting conflicting records. If the rule is live but DNS restoration failed, check the record and choose **Retry DNS**.
+- Online connectors apply the new configuration to new requests without a restart. Propagation and DNS caching take time. Existing connections may continue and other rules may still match. **Disabling a rule is not an access block.**
+- Avoid editing the tunnel in another console at the same time. After an uncertain update, reload and compare the live rule with the saved copy before deleting either.
 
 ## Cloudflare API Permissions
 
@@ -489,6 +498,8 @@ Optional module endpoints:
 - `/webdav/*`
 
 Remote Tunnel Manager endpoints accept an optional `tunnel_key` query parameter, for example `/api/tunnel-manager/config?tunnel_key=office`, so remote ingress rules can be managed for any saved profile. `GET /api/tunnel-manager/tunnel?tunnel_key=office` reads Cloudflare Tunnel metadata such as the tunnel name.
+
+`POST /api/tunnel-manager/entries/state?tunnel_key=office` takes `tunnel_id` and `version` from the latest configuration. For `action: "disable"`, send an active `entries` index as `index` and optionally `remove_dns: true`. For `action: "enable"` or `"forget"`, send the saved `disabled_entries` ID as `id`. Reload on HTTP 409. Check `warning` for partial DNS results.
 
 OAuth Cloudflare endpoints:
 

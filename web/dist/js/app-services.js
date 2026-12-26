@@ -333,11 +333,13 @@
     }
 
     async function loadTunnelManagerConfig(silent = false) {
+        const key = tunnelManagerKey(), previous = state.tunnelManager.config;
         const btn = silent ? null : $('manager-load-config');
         if (btn) setBusy(btn, true);
         try {
             setManagerStatus('loading', t('manager_status_loading'));
             const data = await apiGet('/tunnel-manager/config' + tunnelManagerQuery());
+            if (key !== tunnelManagerKey() || previous !== state.tunnelManager.config) return null;
             state.tunnelManager.config = data;
             renderTunnelManagerConfig(data);
             if (data.tunnel_name) await window.cfui.fetchConfig?.();
@@ -363,6 +365,7 @@
             : t('tunnel_label') + ' ' + (cfg.tunnel_id || $('manager-tunnel-id').value);
         const parts = [tunnelPart, t('version_label') + ' ' + (cfg.version || 0), (cfg.entries?.length || 0) + ' ' + t('rules_label')];
         parts.forEach((p, i) => { if (i > 0) { const sep = document.createElement('span'); sep.className = 'sep'; meta.appendChild(sep); } const span = document.createElement('span'); span.textContent = p; meta.appendChild(span); });
+        renderSavedRoutes(cfg);
         const list = $('manager-rules-list');
         list.innerHTML = '';
         list.ondragstart = null;
@@ -382,20 +385,13 @@
                 row.title = t('tunnel_rule_reorder_handle');
             }
             const handle = tunnelRuleDragHandle(catchAll);
-            const body = document.createElement('div'); body.className = 'body';
-            const title = document.createElement('div'); title.className = 'title'; title.textContent = entry.hostname || t('catch_all_rule');
-            const detail = document.createElement('div'); detail.className = 'detail';
-            const noTls = entry.no_tls_verify ? ` · ${t('no_tls_verify_detail')}` : '';
-            detail.textContent = `${entry.path || '/'} → ${entry.service}${noTls}`;
-            body.append(title, detail);
+            const body = tunnelRuleBody(entry);
             if (!catchAll) body.appendChild(renderRuleChecks(entry));
             const actions = document.createElement('div'); actions.className = 'actions';
             if (!catchAll) {
                 const up = tunnelRuleMoveButton(t('tunnel_rule_move_up'), '↑', () => moveTunnelManagerEntry(entry.index, -1));
                 const down = tunnelRuleMoveButton(t('tunnel_rule_move_down'), '↓', () => moveTunnelManagerEntry(entry.index, 1));
                 actions.append(up, down);
-            }
-            if (!catchAll) {
                 const test = document.createElement('button'); test.className = 'btn btn--sm'; test.type = 'button';
                 test.innerHTML = `<span class="spinner" aria-hidden="true"></span><span class="text">${t('rule_check')}</span>`;
                 test.addEventListener('click', () => checkTunnelManagerRules([entry.index], test));
@@ -403,10 +399,121 @@
             }
             const edit = document.createElement('button'); edit.className = 'btn btn--sm'; edit.type = 'button'; edit.textContent = t('edit'); edit.addEventListener('click', () => openTunnelEntryDialog(entry));
             const del = document.createElement('button'); del.className = 'btn btn--sm btn--ghost'; del.type = 'button'; del.textContent = t('delete'); del.addEventListener('click', () => confirmDeleteEntry(entry));
-            actions.append(edit, del); row.append(handle, body, actions); list.appendChild(row);
+            actions.append(edit);
+            if (!catchAll) actions.append(routeAction('disable', entry));
+            actions.append(del);
+            row.append(handle, body, actions); list.appendChild(row);
         }
         bindTunnelRuleDragSort(list);
         renderRuleCheckSummary(entries);
+    }
+
+    function tunnelRuleBody(entry) {
+        const body = document.createElement('div'); body.className = 'body';
+        const title = document.createElement('div'); title.className = 'title'; title.textContent = entry.hostname || (entry.path ? '*' : t('catch_all_rule'));
+        const detail = document.createElement('div'); detail.className = 'detail';
+        const noTls = entry.no_tls_verify ? ` · ${t('no_tls_verify_detail')}` : '';
+        detail.textContent = `${entry.path || '/'} → ${entry.service}${noTls}`;
+        body.append(title, detail);
+        return body;
+    }
+
+    // Saved copies must not participate in live indexes, drag sorting or checks.
+    function renderSavedRoutes(cfg) {
+        const warning = $('manager-route-warning');
+        warning.textContent = cfg.warning || '';
+        warning.hidden = !cfg.warning;
+        const list = $('manager-saved-list');
+        list.replaceChildren();
+        $('manager-saved-routes').hidden = !cfg.disabled_entries?.length;
+        for (const entry of cfg.disabled_entries || []) {
+            const row = document.createElement('div');
+            row.className = 'rule rule--saved';
+            const body = tunnelRuleBody(entry);
+            const badge = document.createElement('span');
+            badge.className = 'pill';
+            badge.dataset.state = entry.active ? 'warn' : 'disabled';
+            badge.textContent = t(entry.active ? 'route_already_active' : 'disabled');
+            body.querySelector('.title').prepend(badge);
+            if (entry.restore_dns) {
+                const hint = document.createElement('div');
+                hint.className = 'route-dns-hint';
+                hint.textContent = t(entry.active ? 'route_dns_check' : 'route_dns_restore');
+                body.append(hint);
+            }
+            const actions = document.createElement('div');
+            actions.className = 'actions';
+            if (!entry.active || entry.restore_dns) actions.append(routeAction('enable', entry));
+            actions.append(routeAction('forget', entry));
+            row.append(body, actions);
+            list.append(row);
+        }
+    }
+
+    function routeAction(action, entry) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.routeAction = action;
+        button.className = 'btn btn--sm' + (action === 'forget' ? ' btn--ghost' : '');
+        const label = t(action === 'enable' && entry.active ? 'route_retry_dns' : 'route_' + action);
+        button.setAttribute('aria-label', `${label}: ${entry.hostname || '*'} ${entry.path || '/'}`);
+        button.innerHTML = '<span class="spinner" aria-hidden="true"></span><span class="text"></span>';
+        button.querySelector('.text').textContent = label;
+        button.addEventListener('click', () => changeRouteState(action, entry, button));
+        return button;
+    }
+
+    async function changeRouteState(action, entry, button) {
+        const cfg = state.tunnelManager.config, key = tunnelManagerKey();
+        const current = () => key === tunnelManagerKey() && cfg === state.tunnelManager.config;
+        const route = `${entry.hostname || '*'} ${entry.path || '/'}`;
+        const request = { action, tunnel_id: cfg.tunnel_id, version: cfg.version };
+        if (action === 'disable') {
+            const host = rule => (rule.hostname || '').trim().toLowerCase().replace(/\.$/, '');
+            const shared = [...cfg.entries, ...(cfg.disabled_entries || [])].some(other => other !== entry && host(other) === host(entry));
+            const options = { title: t('route_disable_title', { route }), message: t('route_disable_body'), okText: t('route_disable') };
+            if (!host(entry) || host(entry).includes('*') || shared) {
+                options.message += ' ' + t('route_dns_keep');
+                if (!await window.cfui.confirm(options)) return;
+            } else {
+                const result = await window.cfui.confirmWithOption({ ...options, optionLabel: t('route_remove_dns'), optionChecked: false });
+                if (!result.confirmed) return;
+                request.remove_dns = result.optionChecked;
+            }
+            request.index = entry.index;
+        } else {
+            if (action === 'forget' && !await window.cfui.confirm({
+                title: t('route_forget_title', { route }), message: t('route_forget_body'), okText: t('route_forget'),
+            })) return;
+            request.id = entry.id;
+        }
+        const panel = $('manager-config-panel'), reload = $('manager-load-config');
+        if (!current() || panel.inert || reload.disabled) return;
+        panel.inert = true;
+        reload.disabled = true;
+        setBusy(button, true);
+        try {
+            const data = await apiSend('/tunnel-manager/entries/state' + tunnelManagerQuery(), 'POST', request);
+            if (!current()) return;
+            if (data.tunnel_id !== cfg.tunnel_id || !Array.isArray(data.entries)) throw new Error(t('route_unconfirmed'));
+            data.tunnel_name ||= cfg.tunnel_name;
+            state.tunnelManager.config = data;
+            renderTunnelManagerConfig(data);
+            if (data.warning) toast.warn(data.warning);
+            else toast.ok(t({ disable: 'route_disabled', enable: 'route_enabled', forget: 'route_forgotten' }[action]));
+        } catch (err) {
+            if (!current()) return;
+            toast.err(err.message);
+            // A timeout is not proof of failure. Re-read instead of replaying a PUT.
+            if (!await loadTunnelManagerConfig(true) && current()) {
+                panel.hidden = true;
+                state.tunnelManager.config = null;
+            }
+        } finally {
+            panel.inert = false;
+            reload.disabled = false;
+            setBusy(button, false);
+        }
     }
 
     const dnsCheckKeys = { untested: 'rule_dns_untested', ok: 'rule_dns_ok', missing: 'rule_dns_missing', conflict: 'rule_dns_conflict', error: 'rule_dns_error' };
@@ -501,7 +608,7 @@
 
     function isCatchAllTunnelRule(entry, entries = []) {
         const last = entries[entries.length - 1];
-        return !!last && entry.index === last.index && !String(entry.hostname || '').trim() && !String(entry.path || '').trim() && !!String(entry.service || '').trim();
+        return !!last && entry.index === last.index && ['', '*'].includes(String(entry.hostname || '').trim()) && !String(entry.path || '').trim() && !!String(entry.service || '').trim();
     }
 
     function tunnelRuleMoveButton(label, text, onClick) {

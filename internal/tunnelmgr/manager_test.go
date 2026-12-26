@@ -5,8 +5,10 @@ import (
 	"cfui/internal/logger"
 	"context"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +19,10 @@ import (
 var initLoggerOnce sync.Once
 
 type fakeCFClient struct {
+	rawConfig       jsontext.Value
+	lostResponse    bool
+	createErr       error
+	deleteErr       error
 	config          cloudflare.TunnelConfigurationResult
 	tunnel          cloudflare.Tunnel
 	updates         []cloudflare.TunnelConfiguration
@@ -110,7 +116,10 @@ func (f *fakeCFClient) ListDNSRecords(ctx context.Context, rc *cloudflare.Resour
 }
 
 func (f *fakeCFClient) CreateDNSRecord(ctx context.Context, rc *cloudflare.ResourceContainer, params cloudflare.CreateDNSRecordParams) (cloudflare.DNSRecord, error) {
-	record := cloudflare.DNSRecord{ID: "dns-1", Type: params.Type, Name: params.Name, Content: params.Content, Comment: params.Comment, Proxied: params.Proxied, TTL: params.TTL}
+	if f.createErr != nil {
+		return cloudflare.DNSRecord{}, f.createErr
+	}
+	record := cloudflare.DNSRecord{ID: "dns-1", Tags: params.Tags, Settings: params.Settings, Type: params.Type, Name: params.Name, Content: params.Content, Comment: params.Comment, Proxied: params.Proxied, TTL: params.TTL}
 	f.dnsRecords = append(f.dnsRecords, record)
 	return record, nil
 }
@@ -134,6 +143,10 @@ func (f *fakeCFClient) UpdateDNSRecord(ctx context.Context, rc *cloudflare.Resou
 }
 
 func (f *fakeCFClient) DeleteDNSRecord(ctx context.Context, rc *cloudflare.ResourceContainer, recordID string) error {
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
+	f.dnsRecords = slices.DeleteFunc(f.dnsRecords, func(r cloudflare.DNSRecord) bool { return r.ID == recordID })
 	return nil
 }
 

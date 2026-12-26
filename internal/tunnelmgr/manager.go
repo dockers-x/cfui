@@ -6,8 +6,10 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	cloudflare "github.com/cloudflare/cloudflare-go"
@@ -18,6 +20,7 @@ var (
 )
 
 type cloudflareClient interface {
+	Raw(ctx context.Context, method, endpoint string, data any, headers http.Header) (cloudflare.RawResponse, error)
 	GetTunnel(ctx context.Context, rc *cloudflare.ResourceContainer, tunnelID string) (cloudflare.Tunnel, error)
 	GetTunnelConfiguration(ctx context.Context, rc *cloudflare.ResourceContainer, tunnelID string) (cloudflare.TunnelConfigurationResult, error)
 	UpdateTunnelConfiguration(ctx context.Context, rc *cloudflare.ResourceContainer, params cloudflare.TunnelConfigurationParams) (cloudflare.TunnelConfigurationResult, error)
@@ -37,6 +40,7 @@ type clientFactory func(config.TunnelManagementConfig) (cloudflareClient, error)
 type Manager struct {
 	cfgMgr    *config.Manager
 	newClient clientFactory
+	writing   sync.Map // [account ID, tunnel ID] → in-flight configuration write
 }
 
 type SettingsRequest struct {
@@ -65,11 +69,13 @@ type SettingsResponse struct {
 }
 
 type ConfigurationResponse struct {
-	TunnelID           string        `json:"tunnel_id"`
-	TunnelName         string        `json:"tunnel_name,omitempty"`
-	Version            int           `json:"version"`
-	WarpRoutingEnabled bool          `json:"warp_routing_enabled"`
-	Entries            []IngressRule `json:"entries"`
+	TunnelID           string          `json:"tunnel_id"`
+	TunnelName         string          `json:"tunnel_name,omitempty"`
+	Version            int             `json:"version"`
+	WarpRoutingEnabled bool            `json:"warp_routing_enabled"`
+	Entries            []IngressRule   `json:"entries"`
+	DisabledEntries    []DisabledEntry `json:"disabled_entries,omitempty"`
+	Warning            string          `json:"warning,omitempty"`
 }
 
 type TunnelDetailsResponse struct {
@@ -539,7 +545,11 @@ func (m *Manager) FetchFor(ctx context.Context, tunnelKey string) (Configuration
 	if err != nil {
 		return ConfigurationResponse{}, err
 	}
-	resp := toConfigurationResponse(result)
+	saved, err := m.savedRoutes(ctx, cfg)
+	if err != nil {
+		return ConfigurationResponse{}, err
+	}
+	resp := configurationWithSaved(result, saved)
 	resp.TunnelName = m.refreshTunnelProfileName(ctx, tunnelKey, cfg, client)
 	return resp, nil
 }
@@ -606,11 +616,7 @@ func (m *Manager) AddEntry(ctx context.Context, entry IngressRule) (Configuratio
 }
 
 func (m *Manager) AddEntryFor(ctx context.Context, tunnelKey string, entry IngressRule) (ConfigurationResponse, error) {
-	tunnelCfg, _, cfgErr := m.clientFor(tunnelKey)
-	if cfgErr != nil {
-		return ConfigurationResponse{}, cfgErr
-	}
-	resp, err := m.mutateFor(ctx, tunnelKey, func(cfg *cloudflare.TunnelConfiguration) error {
+	return m.mutateFor(ctx, tunnelKey, &entry, func(cfg *cloudflare.TunnelConfiguration) error {
 		if strings.TrimSpace(entry.Service) == "" {
 			return fmt.Errorf("service is required")
 		}
@@ -624,12 +630,6 @@ func (m *Manager) AddEntryFor(ctx context.Context, tunnelKey string, entry Ingre
 		ensureCatchAll(cfg)
 		return nil
 	})
-	if err == nil && strings.TrimSpace(entry.Hostname) != "" {
-		if dnsErr := m.syncDNSForHostnameWithCommentFor(ctx, tunnelKey, entry.Hostname, entry.Comment); dnsErr != nil {
-			logger.Sugar.Warnf("Tunnel config updated but DNS sync failed for %s: %v. Create a CNAME record manually: %s → %s.cfargotunnel.com", entry.Hostname, dnsErr, entry.Hostname, tunnelCfg.TunnelID)
-		}
-	}
-	return resp, err
 }
 
 func (m *Manager) UpdateEntry(ctx context.Context, index int, entry IngressRule) (ConfigurationResponse, error) {
@@ -637,11 +637,7 @@ func (m *Manager) UpdateEntry(ctx context.Context, index int, entry IngressRule)
 }
 
 func (m *Manager) UpdateEntryFor(ctx context.Context, tunnelKey string, index int, entry IngressRule) (ConfigurationResponse, error) {
-	tunnelCfg, _, cfgErr := m.clientFor(tunnelKey)
-	if cfgErr != nil {
-		return ConfigurationResponse{}, cfgErr
-	}
-	resp, err := m.mutateFor(ctx, tunnelKey, func(cfg *cloudflare.TunnelConfiguration) error {
+	return m.mutateFor(ctx, tunnelKey, &entry, func(cfg *cloudflare.TunnelConfiguration) error {
 		if index < 0 || index >= len(cfg.Ingress) {
 			return fmt.Errorf("entry index %d is out of range", index)
 		}
@@ -652,12 +648,6 @@ func (m *Manager) UpdateEntryFor(ctx context.Context, tunnelKey string, index in
 		ensureCatchAll(cfg)
 		return nil
 	})
-	if err == nil && strings.TrimSpace(entry.Hostname) != "" {
-		if dnsErr := m.syncDNSForHostnameWithCommentFor(ctx, tunnelKey, entry.Hostname, entry.Comment); dnsErr != nil {
-			logger.Sugar.Warnf("Tunnel config updated but DNS sync failed for %s: %v. Create a CNAME record manually: %s → %s.cfargotunnel.com", entry.Hostname, dnsErr, entry.Hostname, tunnelCfg.TunnelID)
-		}
-	}
-	return resp, err
 }
 
 func (m *Manager) DeleteEntry(ctx context.Context, index int) (ConfigurationResponse, error) {
@@ -665,7 +655,7 @@ func (m *Manager) DeleteEntry(ctx context.Context, index int) (ConfigurationResp
 }
 
 func (m *Manager) DeleteEntryFor(ctx context.Context, tunnelKey string, index int) (ConfigurationResponse, error) {
-	return m.mutateFor(ctx, tunnelKey, func(cfg *cloudflare.TunnelConfiguration) error {
+	return m.mutateFor(ctx, tunnelKey, nil, func(cfg *cloudflare.TunnelConfiguration) error {
 		if index < 0 || index >= len(cfg.Ingress) {
 			return fmt.Errorf("entry index %d is out of range", index)
 		}
@@ -680,7 +670,7 @@ func (m *Manager) ReorderEntries(ctx context.Context, order []int) (Configuratio
 }
 
 func (m *Manager) ReorderEntriesFor(ctx context.Context, tunnelKey string, order []int) (ConfigurationResponse, error) {
-	return m.mutateFor(ctx, tunnelKey, func(cfg *cloudflare.TunnelConfiguration) error {
+	return m.mutateFor(ctx, tunnelKey, nil, func(cfg *cloudflare.TunnelConfiguration) error {
 		if len(order) != len(cfg.Ingress) {
 			return fmt.Errorf("entry order length %d does not match current rule count %d", len(order), len(cfg.Ingress))
 		}
@@ -776,15 +766,16 @@ func (m *Manager) CheckS3WebDAVHostnameFor(ctx context.Context, tunnelKey, hostn
 	return status
 }
 
-func (m *Manager) mutate(ctx context.Context, mutate func(*cloudflare.TunnelConfiguration) error) (ConfigurationResponse, error) {
-	return m.mutateFor(ctx, "", mutate)
-}
-
-func (m *Manager) mutateFor(ctx context.Context, tunnelKey string, mutate func(*cloudflare.TunnelConfiguration) error) (ConfigurationResponse, error) {
+func (m *Manager) mutateFor(ctx context.Context, tunnelKey string, syncEntry *IngressRule, mutate func(*cloudflare.TunnelConfiguration) error) (ConfigurationResponse, error) {
 	cfg, client, err := m.clientFor(tunnelKey)
 	if err != nil {
 		return ConfigurationResponse{}, err
 	}
+	release, err := m.beginWrite(cfg)
+	if err != nil {
+		return ConfigurationResponse{}, err
+	}
+	defer release()
 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -794,6 +785,10 @@ func (m *Manager) mutateFor(ctx context.Context, tunnelKey string, mutate func(*
 		return ConfigurationResponse{}, err
 	}
 
+	saved, err := m.savedRoutes(ctx, cfg)
+	if err != nil {
+		return ConfigurationResponse{}, err
+	}
 	next := current.Config
 	if err := mutate(&next); err != nil {
 		return ConfigurationResponse{}, err
@@ -806,25 +801,17 @@ func (m *Manager) mutateFor(ctx context.Context, tunnelKey string, mutate func(*
 	if err != nil {
 		return ConfigurationResponse{}, err
 	}
-	return toConfigurationResponse(updated), nil
-}
-
-// syncDNSForHostname creates or updates a CNAME DNS record pointing the
-// hostname to the tunnel's cfargotunnel.com subdomain.
-func (m *Manager) syncDNSForHostname(ctx context.Context, hostname string) error {
-	return m.syncDNSForHostnameWithComment(ctx, hostname, "")
-}
-
-func (m *Manager) syncDNSForHostnameWithComment(ctx context.Context, hostname, comment string) error {
-	return m.syncDNSForHostnameWithCommentFor(ctx, "", hostname, comment)
-}
-
-func (m *Manager) syncDNSForHostnameWithCommentFor(ctx context.Context, tunnelKey, hostname, comment string) error {
-	cfg, client, err := m.accountClientFor(tunnelKey)
-	if err != nil {
-		return fmt.Errorf("failed to get client for DNS sync: %w", err)
+	// Keep DNS in the same write scope and on the same account, even if the
+	// selected profile changes while the configuration PUT is in flight.
+	if syncEntry != nil && strings.TrimSpace(syncEntry.Hostname) != "" {
+		if err := syncDNSForHostname(ctx, client, cfg, syncEntry.Hostname, syncEntry.Comment); err != nil {
+			logger.Sugar.Warnf("Tunnel config updated but DNS sync failed for %s: %v. Create a CNAME record manually: %s → %s.cfargotunnel.com", syncEntry.Hostname, err, syncEntry.Hostname, cfg.TunnelID)
+		}
 	}
+	return configurationWithSaved(updated, saved), nil
+}
 
+func syncDNSForHostname(ctx context.Context, client cloudflareClient, cfg config.TunnelManagementConfig, hostname, comment string) error {
 	zonesResp, err := client.ListZonesContext(ctx, cloudflare.WithZoneFilters("", cfg.AccountID, ""))
 	if err != nil {
 		return fmt.Errorf("failed to list zones: %w", err)
@@ -1164,27 +1151,31 @@ func envOverrideKeys(effective, persisted config.TunnelManagementConfig) []strin
 	return keys
 }
 
+func ingressEntry(i int, rule cloudflare.UnvalidatedIngressRule) IngressRule {
+	entry := IngressRule{
+		Index:    i,
+		Hostname: rule.Hostname,
+		Path:     rule.Path,
+		Service:  rule.Service,
+	}
+	if rule.OriginRequest != nil {
+		if rule.OriginRequest.NoTLSVerify != nil {
+			entry.NoTLSVerify = *rule.OriginRequest.NoTLSVerify
+		}
+		if rule.OriginRequest.HTTPHostHeader != nil {
+			entry.HTTPHostHeader = *rule.OriginRequest.HTTPHostHeader
+		}
+		if rule.OriginRequest.OriginServerName != nil {
+			entry.OriginServerName = *rule.OriginRequest.OriginServerName
+		}
+	}
+	return entry
+}
+
 func toConfigurationResponse(result cloudflare.TunnelConfigurationResult) ConfigurationResponse {
 	entries := make([]IngressRule, 0, len(result.Config.Ingress))
 	for i, rule := range result.Config.Ingress {
-		entry := IngressRule{
-			Index:    i,
-			Hostname: rule.Hostname,
-			Path:     rule.Path,
-			Service:  rule.Service,
-		}
-		if rule.OriginRequest != nil {
-			if rule.OriginRequest.NoTLSVerify != nil {
-				entry.NoTLSVerify = *rule.OriginRequest.NoTLSVerify
-			}
-			if rule.OriginRequest.HTTPHostHeader != nil {
-				entry.HTTPHostHeader = *rule.OriginRequest.HTTPHostHeader
-			}
-			if rule.OriginRequest.OriginServerName != nil {
-				entry.OriginServerName = *rule.OriginRequest.OriginServerName
-			}
-		}
-		entries = append(entries, entry)
+		entries = append(entries, ingressEntry(i, rule))
 	}
 
 	warp := false
@@ -1240,5 +1231,5 @@ func hasCatchAll(rules []cloudflare.UnvalidatedIngressRule) bool {
 		return false
 	}
 	last := rules[len(rules)-1]
-	return strings.TrimSpace(last.Hostname) == "" && strings.TrimSpace(last.Path) == "" && strings.TrimSpace(last.Service) != ""
+	return isFallback(last) && strings.TrimSpace(last.Service) != ""
 }

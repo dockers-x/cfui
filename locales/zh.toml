@@ -391,6 +391,60 @@ other = "操作"
 [service_required]
 other = "服务地址必填"
 
+[route_saved_title]
+other = "本地保存的规则"
+
+[route_disable]
+other = "禁用"
+
+[route_enable]
+other = "启用"
+
+[route_forget]
+other = "删除副本"
+
+[route_disable_title]
+other = "禁用 {route}？"
+
+[route_disable_body]
+other = "CFUI 会先将完整规则保存在本机，再从隧道移除。请求仍可能命中其他规则。"
+
+[route_dns_keep]
+other = "保留 DNS 记录。"
+
+[route_remove_dns]
+other = "同时删除指向此隧道的 CNAME，启用时恢复"
+
+[route_forget_title]
+other = "删除 {route} 的本地副本？"
+
+[route_forget_body]
+other = "删除后无法再从此副本恢复。不会更改线上规则或 DNS。"
+
+[route_already_active]
+other = "同域名和路径已生效"
+
+[route_dns_restore]
+other = "启用时若缺少此隧道的 CNAME，将自动恢复。"
+
+[route_dns_check]
+other = "重试前请核对线上规则及 DNS。"
+
+[route_retry_dns]
+other = "重试 DNS"
+
+[route_disabled]
+other = "规则已禁用并保存在本机"
+
+[route_enabled]
+other = "规则已启用"
+
+[route_forgotten]
+other = "已删除本地副本"
+
+[route_unconfirmed]
+other = "未确认更新结果，请重新加载查看当前状态。"
+
 [tunnel_rule_added]
 other = "隧道规则已添加"
 

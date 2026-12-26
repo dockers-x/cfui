@@ -235,6 +235,7 @@ func (s *Server) GetHandler() http.Handler {
 	mux.HandleFunc("/api/tunnel-manager/config", s.handleTunnelManagerConfig)
 	mux.HandleFunc("/api/tunnel-manager/checks", s.handleTunnelManagerChecks)
 	mux.HandleFunc("/api/tunnel-manager/zones", s.handleTunnelManagerZones)
+	mux.HandleFunc("/api/tunnel-manager/entries/state", s.handleTunnelManagerEntryState)
 	mux.HandleFunc("/api/tunnel-manager/entries/reorder", s.handleTunnelManagerEntriesReorder)
 	mux.HandleFunc("/api/tunnel-manager/entries", s.handleTunnelManagerEntries)
 	mux.HandleFunc("/api/tunnel-manager/entries/", s.handleTunnelManagerEntry)
@@ -1015,6 +1016,28 @@ func (s *Server) handleTunnelManagerEntries(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, cfg)
 }
 
+func (s *Server) handleTunnelManagerEntryState(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !sameRequestOrigin(r) {
+		writeAPIError(w, http.StatusForbidden, errors.New("request origin is not allowed"))
+		return
+	}
+	var req tunnelmgr.EntryStateRequest
+	if err := decodeStrictJSON(http.MaxBytesReader(w, r.Body, 4<<10), &req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err)
+		return
+	}
+	cfg, err := s.tunnelMgr.ChangeEntryStateFor(r.Context(), r.URL.Query().Get("tunnel_key"), req)
+	if err != nil {
+		writeTunnelManagerError(w, err)
+		return
+	}
+	writeJSON(w, cfg)
+}
+
 func (s *Server) handleTunnelManagerEntriesReorder(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -1070,7 +1093,7 @@ func (s *Server) handleTunnelManagerEntry(w http.ResponseWriter, r *http.Request
 
 func writeTunnelManagerError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, tunnelmgr.ErrDisabled):
+	case errors.Is(err, tunnelmgr.ErrDisabled), errors.Is(err, tunnelmgr.ErrRouteConflict):
 		writeAPIError(w, http.StatusConflict, err)
 	case strings.Contains(err.Error(), "not found"):
 		writeAPIError(w, http.StatusNotFound, err)

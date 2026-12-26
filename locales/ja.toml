@@ -391,6 +391,60 @@ other = "操作"
 [service_required]
 other = "サービスは必須です"
 
+[route_saved_title]
+other = "ローカルに保存したルール"
+
+[route_disable]
+other = "無効にする"
+
+[route_enable]
+other = "有効にする"
+
+[route_forget]
+other = "コピーを削除"
+
+[route_disable_title]
+other = "{route} を無効にしますか？"
+
+[route_disable_body]
+other = "ルールを端末に保存し、トンネルから取り除きます。リクエストが他のルールに一致する場合があります。"
+
+[route_dns_keep]
+other = "DNS レコードは保持します。"
+
+[route_remove_dns]
+other = "このトンネルの CNAME も削除し、有効化時に復元する"
+
+[route_forget_title]
+other = "{route} のコピーを削除しますか？"
+
+[route_forget_body]
+other = "このコピーからは復元できなくなります。稼働中のルールと DNS は変更しません。"
+
+[route_already_active]
+other = "同じホストとパスが有効です"
+
+[route_dns_restore]
+other = "有効化時にトンネルの CNAME がなければ復元します。"
+
+[route_dns_check]
+other = "再試行前に稼働中のルールと DNS を確認してください。"
+
+[route_retry_dns]
+other = "DNS を再試行"
+
+[route_disabled]
+other = "ルールを無効にし、端末に保存しました"
+
+[route_enabled]
+other = "ルールを有効にしました"
+
+[route_forgotten]
+other = "ローカルコピーを削除しました"
+
+[route_unconfirmed]
+other = "更新結果を確認できません。再読み込みして状態を確認してください。"
+
 [tunnel_rule_added]
 other = "トンネルルールを追加しました"
 
