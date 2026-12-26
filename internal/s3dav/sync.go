@@ -99,6 +99,8 @@ func (s *Service) StartSync(ctx context.Context, req SyncRequest) (SyncJobRespon
 		StartedAt:       now,
 		UpdatedAt:       now,
 	}, jobCtx, cancel)
+	// Acknowledge admission, not whichever state wins the race with the worker.
+	initial := job.snapshot()
 	s.syncJobsMu.Lock()
 	s.pruneSyncJobsLocked(now)
 	s.syncJobs[job.resp.JobID] = job
@@ -117,7 +119,7 @@ func (s *Service) StartSync(ctx context.Context, req SyncRequest) (SyncJobRespon
 		job.complete(resp)
 	}()
 
-	return job.snapshot(), nil
+	return initial, nil
 }
 
 func newSyncJob(resp SyncJobResponse, ctx context.Context, cancel context.CancelFunc) *syncJob {
