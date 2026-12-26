@@ -14,7 +14,16 @@
             const path = location.pathname.replace(/\/+$/, '') || '/';
             const workspace = path === '/cloudflare' || path.startsWith('/cloudflare/') ? 'cloudflare' : 'local';
             document.documentElement.dataset.workspace = workspace;
-            if (workspace === 'cloudflare') document.title = 'Cloudflare Console';
+            if (workspace === 'cloudflare') {
+                document.title = 'Cloudflare Console';
+                // Fetch in parallel with the shell; app-init wires the modules after authentication.
+                for (const name of ['app-oauth-data', 'app-oauth-setup', 'app-oauth']) {
+                    const link = document.createElement('link');
+                    link.rel = 'modulepreload';
+                    link.href = `/js/${name}.js`;
+                    document.head.append(link);
+                }
+            }
         }
     </script>
 
@@ -26,10 +35,10 @@
     <div id="boot-screen" class="boot-screen" role="status" aria-live="polite" aria-busy="true">
         <div class="boot-scene">
             <div class="boot-animals" aria-hidden="true">
-                <span class="boot-walker"><span class="boot-pet"><img src="/icons/tunnel-health/connected.png" alt="" width="512" height="512" fetchpriority="high"></span></span>
-                <span class="boot-walker"><span class="boot-pet"><img src="/icons/tunnel-health/warning.png" alt="" width="512" height="512"></span></span>
-                <span class="boot-walker"><span class="boot-pet"><img src="/icons/tunnel-health/error.png" alt="" width="512" height="512"></span></span>
-                <span class="boot-walker"><span class="boot-pet"><img src="/icons/tunnel-health/unknown.png" alt="" width="512" height="512"></span></span>
+                <span class="boot-walker"><span class="boot-pet"><img src="/icons/tunnel-health/connected.webp" alt="" width="176" height="176" fetchpriority="high"></span></span>
+                <span class="boot-walker"><span class="boot-pet"><img src="/icons/tunnel-health/warning.webp" alt="" width="176" height="176"></span></span>
+                <span class="boot-walker"><span class="boot-pet"><img src="/icons/tunnel-health/error.webp" alt="" width="176" height="176"></span></span>
+                <span class="boot-walker"><span class="boot-pet"><img src="/icons/tunnel-health/unknown.webp" alt="" width="176" height="176"></span></span>
             </div>
             <div class="boot-track" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
             <p id="boot-message" class="boot-message">Getting things ready…</p>
@@ -107,21 +116,39 @@
         </header>
 
         <!-- Tabs -->
-        <nav class="tabs" role="tablist" aria-label="Sections">
+        <nav class="tabs" role="tablist" aria-label="Sections" data-i18n-attr="aria-label|local_sections">
             <button class="tab" role="tab" id="tab-oauth" aria-selected="false" aria-controls="panel-oauth" data-tab="oauth" data-i18n="oauth_tab" tabindex="-1" hidden>Cloudflare</button>
-            <button class="tab" role="tab" id="tab-local" aria-selected="true" aria-controls="panel-local" data-tab="local" data-i18n="local_tunnel_tab">Tunnel Configuration</button>
-            <button class="tab" role="tab" id="tab-manager" aria-selected="false" aria-controls="panel-manager" data-tab="manager" data-i18n="remote_tunnel_tab" tabindex="-1" hidden>Remote Tunnel Manager</button>
-            <button class="tab" role="tab" id="tab-ddns" aria-selected="false" aria-controls="panel-ddns" data-tab="ddns" data-i18n="ddns_tab" tabindex="-1" hidden>DDNS</button>
-            <button class="tab" role="tab" id="tab-mcp" aria-selected="false" aria-controls="panel-mcp" data-tab="mcp" data-i18n="mcp_tab" tabindex="-1" hidden>MCP</button>
-            <button class="tab" role="tab" id="tab-s3" aria-selected="false" aria-controls="panel-s3" data-tab="s3" data-i18n="s3_tab" tabindex="-1" hidden>S3 WebDAV</button>
-            <button class="tab" role="tab" id="tab-features" aria-selected="false" aria-controls="panel-features" data-tab="features" data-i18n="features_tab" tabindex="-1" hidden>Features</button>
+            <button class="tab" role="tab" id="tab-local" aria-selected="true" aria-controls="panel-local" data-tab="local">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 11a9 9 0 0 1 18 0v8H3z M8 19v-8a4 4 0 0 1 8 0v8"/></svg>
+                <span data-i18n="local_tunnel_tab">Tunnel Configuration</span>
+            </button>
+            <button class="tab" role="tab" id="tab-manager" aria-selected="false" aria-controls="panel-manager" data-tab="manager" tabindex="-1" hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 5h4v4H4z M16 15h4v4h-4z M8 7h8a3 3 0 1 1 0 6H8a2 2 0 1 0 0 4h8"/></svg>
+                <span data-i18n="remote_tunnel_tab">Remote Tunnel Manager</span>
+            </button>
+            <button class="tab" role="tab" id="tab-ddns" aria-selected="false" aria-controls="panel-ddns" data-tab="ddns" tabindex="-1" hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0 M3 12h18 M12 3c-5 5-5 13 0 18 5-5 5-13 0-18"/></svg>
+                <span data-i18n="ddns_tab">DDNS</span>
+            </button>
+            <button class="tab" role="tab" id="tab-mcp" aria-selected="false" aria-controls="panel-mcp" data-tab="mcp" tabindex="-1" hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M9 3v5m6-5v5M6 8h12v3a6 6 0 0 1-12 0z M12 17v4"/></svg>
+                <span data-i18n="mcp_tab">MCP</span>
+            </button>
+            <button class="tab" role="tab" id="tab-s3" aria-selected="false" aria-controls="panel-s3" data-tab="s3" tabindex="-1" hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 7l8-4 8 4v10l-8 4-8-4z M4 7l8 4 8-4m-8 4v10"/></svg>
+                <span data-i18n="s3_tab">S3 WebDAV</span>
+            </button>
+            <button class="tab" role="tab" id="tab-features" aria-selected="false" aria-controls="panel-features" data-tab="features" tabindex="-1" hidden>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3 M6 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 0 0-5 0 M13 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 0 0-5 0"/></svg>
+                <span data-i18n="features_tab">Features</span>
+            </button>
         </nav>
 
         <main id="main-content" tabindex="-1">
             <!-- Cloudflare OAuth console -->
             <section id="panel-oauth" class="tab-panel" role="tabpanel" aria-labelledby="tab-oauth" hidden>
                 <div class="oauth-shell">
-                    <div class="card">
+                    <div class="card oauth-connection">
                         <div class="card-header oauth-hero">
                             <div class="card-header-text">
                                 <h2 class="card-title" data-i18n="oauth_access">Cloudflare access</h2>
@@ -140,30 +167,38 @@
                                 <span class="dot"></span>
                                 <span class="text" role="status" data-i18n="oauth_status_checking">Checking OAuth status...</span>
                             </div>
-                            <div class="oauth-config-grid">
-                                <div class="oauth-config-item">
-                                    <div class="meta-label" data-i18n="oauth_client_id">OAuth Client ID</div>
-                                    <div id="oauth-client-id" class="oauth-client-id-control"></div>
+                            <details id="oauth-settings" class="disclosure" open>
+                                <summary data-i18n="oauth_connection_settings">OAuth settings and permissions</summary>
+                                <div class="body">
+                                    <div class="oauth-config-grid">
+                                        <div class="oauth-config-item">
+                                            <div class="meta-label" data-i18n="oauth_client_id">OAuth Client ID</div>
+                                            <div id="oauth-client-id" class="oauth-client-id-control"></div>
+                                        </div>
+                                        <div class="oauth-config-item">
+                                            <div class="meta-label" data-i18n="oauth_relay_callback">OAuth redirect callback URL</div>
+                                            <div id="oauth-relay-url" class="oauth-relay-control"></div>
+                                        </div>
+                                        <div class="oauth-config-item oauth-config-item--local">
+                                            <div class="meta-label" data-i18n="oauth_local_callback">Local callback</div>
+                                            <div id="oauth-local-callback-url" class="mono oauth-code"></div>
+                                        </div>
+                                    </div>
+                                    <div id="oauth-setup-guide" class="oauth-setup-guide" hidden></div>
+                                    <div id="oauth-scope-list" class="oauth-scope-list"></div>
                                 </div>
-                                <div class="oauth-config-item">
-                                    <div class="meta-label" data-i18n="oauth_relay_callback">OAuth redirect callback URL</div>
-                                    <div id="oauth-relay-url" class="oauth-relay-control"></div>
-                                </div>
-                                <div class="oauth-config-item oauth-config-item--local">
-                                    <div class="meta-label" data-i18n="oauth_local_callback">Local callback</div>
-                                    <div id="oauth-local-callback-url" class="mono oauth-code"></div>
-                                </div>
-                            </div>
-                            <div id="oauth-setup-guide" class="oauth-setup-guide" hidden></div>
-                            <div id="oauth-scope-list" class="oauth-scope-list"></div>
+                            </details>
                         </div>
                     </div>
 
-                    <div class="oauth-layout">
+                    <div id="oauth-layout" class="oauth-layout">
                         <aside class="card oauth-sidebar">
                             <div class="card-header">
                                 <div class="card-header-text">
                                     <h3 class="card-title" data-i18n="oauth_accounts">Accounts</h3>
+                                    <button type="button" id="oauth-account-toggle" class="btn" aria-expanded="false" aria-controls="oauth-accounts-body">
+                                        <span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                                    </button>
                                 </div>
                                 <div class="btn-row btn-row--compact">
                                     <button id="oauth-accounts-diagnostics" type="button" class="icon-btn" aria-label="Copy accounts diagnostics" title="Copy accounts diagnostics" data-i18n-attr="aria-label|oauth_accounts_copy_diagnostics_title;title|oauth_accounts_copy_diagnostics_title">
@@ -174,7 +209,7 @@
                                     </button>
                                 </div>
                             </div>
-                            <div class="card-body">
+                            <div class="card-body" id="oauth-accounts-body">
                                 <div id="oauth-identity-list" class="oauth-identity-list"></div>
                                 <div class="oauth-sidebar-divider" aria-hidden="true"></div>
                                 <div id="oauth-account-list" class="oauth-list"></div>
@@ -189,6 +224,7 @@
                                 </div>
                             </div>
                             <div class="card-body">
+                                <select id="oauth-resource-picker" class="form-select" aria-labelledby="oauth-resource-title"></select>
                                 <div class="oauth-resource-tabs" role="group" aria-labelledby="oauth-resource-title">
                                     <button type="button" class="oauth-resource-tab" data-oauth-resource="overview" aria-pressed="true" data-i18n="oauth_overview">Overview</button>
                                     <button type="button" class="oauth-resource-tab" data-oauth-resource="zones" aria-pressed="false" data-i18n="oauth_zones" hidden>Zones</button>
@@ -252,7 +288,12 @@
                     <div class="card-header">
                         <div class="card-header-text">
                             <h2 class="card-title" data-i18n="tunnel_config">Tunnel Configuration</h2>
+                            <div id="selected-tunnel-name" class="selected-tunnel-name"></div>
                         </div>
+                        <button id="selected-tunnel-action" type="button" class="btn btn--primary selected-tunnel-action" data-action="start">
+                            <span class="spinner" aria-hidden="true"></span>
+                            <span class="text" data-i18n="start_this_tunnel">Start This Tunnel</span>
+                        </button>
                     </div>
                     <div class="card-body tunnel-editor">
                         <div class="tunnel-profile-bar" role="group" aria-labelledby="tunnel-profile-heading">
@@ -402,10 +443,6 @@
                                     <span class="track"></span>
                                     <span class="label" data-i18n="autorestart">Auto-restart on failure</span>
                                 </label>
-                                <button id="selected-tunnel-action" type="button" class="btn btn--primary selected-tunnel-action" data-action="start">
-                                    <span class="spinner" aria-hidden="true"></span>
-                                    <span class="text" data-i18n="start_this_tunnel">Start This Tunnel</span>
-                                </button>
                             </div>
                         </form>
                     </div>
@@ -464,15 +501,21 @@
                         </span>
                     </div>
                     <div class="card-body">
+                        <div class="manager-profile">
+                            <div class="form-field">
+                                <label for="manager-tunnel-select" data-i18n="remote_manager_tunnel_profile">Tunnel profile</label>
+                                <select id="manager-tunnel-select" class="form-select" aria-describedby="manager-tunnel-help-text manager-tunnel-summary"></select>
+                            </div>
+                            <button id="manager-load-config" type="button" class="btn">
+                                <span class="spinner" aria-hidden="true"></span>
+                                <span class="text" data-i18n="load_tunnel_config">Load Tunnel Config</span>
+                            </button>
+                        </div>
+                        <p id="manager-tunnel-summary" class="profile-summary" aria-live="polite"></p>
                         <details class="disclosure" id="manager-settings" open>
                             <summary data-i18n="remote_manager_config">Remote manager configuration</summary>
                             <div class="body">
-                                <div class="form-field">
-                                    <label for="manager-tunnel-select" data-i18n="remote_manager_tunnel_profile">Tunnel profile</label>
-                                    <select id="manager-tunnel-select" class="form-select" aria-describedby="manager-tunnel-help-text manager-tunnel-summary"></select>
-                                    <p id="manager-tunnel-help-text" class="help-text" data-i18n="remote_manager_tunnel_help">Choose which tunnel profile Remote Tunnel Manager edits.</p>
-                                    <p id="manager-tunnel-summary" class="profile-summary" aria-live="polite"></p>
-                                </div>
+                                <p id="manager-tunnel-help-text" class="help-text" data-i18n="remote_manager_tunnel_help">Choose which tunnel profile Remote Tunnel Manager edits.</p>
                                 <label class="toggle" style="margin-bottom: 16px">
                                     <input type="checkbox" id="manager-enable-toggle">
                                     <span class="track"></span>
@@ -572,10 +615,6 @@
                                         <span class="spinner" aria-hidden="true"></span>
                                         <span class="text" data-i18n="save_manager_settings">Save Manager Settings</span>
                                     </button>
-                                    <button id="manager-load-config" type="button" class="btn">
-                                        <span class="spinner" aria-hidden="true"></span>
-                                        <span class="text" data-i18n="load_tunnel_config">Load Tunnel Config</span>
-                                    </button>
                                 </div>
                             </div>
                         </details>
@@ -591,7 +630,11 @@
                                     <button id="manager-add-entry-btn" type="button" class="btn btn--primary btn--sm" data-i18n="add_rule">Add Rule</button>
                                 </div>
                             </div>
-                            <div id="manager-check-summary" class="rule-check-summary" role="status" aria-live="polite"></div>
+                            <div class="manager-filter">
+                                <input id="manager-rule-search" class="input" type="search" spellcheck="false" autocomplete="off" data-i18n-attr="placeholder|route_search;aria-label|route_search" aria-controls="manager-rules-list manager-saved-list">
+                                <div id="manager-check-summary" class="rule-check-summary" role="status" aria-live="polite"></div>
+                            </div>
+                            <div id="manager-rule-matches" class="help-text" role="status" hidden></div>
                             <div id="manager-route-warning" class="notice" data-state="warn" role="alert" hidden></div>
                             <div id="manager-rules-list" class="rules"></div>
                             <section id="manager-saved-routes" aria-labelledby="manager-saved-title" hidden>
@@ -620,6 +663,7 @@
                         <div id="ddns-no-creds" class="disabled-panel" hidden>
                             <h3 data-i18n="ddns_no_credentials">Configure API credentials first</h3>
                             <p data-i18n="ddns_no_creds_help">Set up the Remote Tunnel Manager with your Cloudflare API token before using DDNS.</p>
+                            <button id="ddns-open-manager" type="button" class="btn" data-i18n="remote_manager_config">Remote manager configuration</button>
                         </div>
 
                         <div id="ddns-main" hidden>
@@ -1836,9 +1880,6 @@
     <script src="/js/app-logs.js"></script>
     <script src="/js/app-services.js"></script>
     <script src="/js/app-backup.js"></script>
-    <script src="/js/app-oauth-data.js"></script>
-    <script src="/js/app-oauth-setup.js"></script>
-    <script src="/js/app-oauth.js"></script>
     <script src="/js/app-s3-wizard.js"></script>
     <script src="/js/app-s3.js"></script>
     <script src="/js/app-init.js"></script>

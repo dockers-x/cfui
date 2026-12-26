@@ -14,7 +14,7 @@ function animalNode() {
     };
 }
 
-function harness({reduced = false} = {}) {
+function harness({reduced = false, fields = {}, apiSend} = {}) {
     const animal = animalNode();
     const tasks = new Map();
     let nextTask = 0;
@@ -53,7 +53,8 @@ function harness({reduced = false} = {}) {
     }));
     const state = {config: {active_tunnel_key: 'a', tunnels: [{key: 'a'}, {key: 'b'}]}, selectedTunnelKey: 'a',
         tunnelStatuses: {}, statusFailCount: 0, runningSigs: {a: 'saved'}, tunnelAlertDismissed: ''};
-    const cfui = {state, $: id => id === 'status-pill' ? pill : null, t: (key, params) => params ? key + JSON.stringify(params) : key,
+    const cfui = {state, $: id => id === 'status-pill' ? pill : fields[id], t: (key, params) => params ? key + JSON.stringify(params) : key,
+        apiSend, toast: {err() {}, ok() {}}, setBusy() {}, sleep: async () => {},
         apiGet: async () => {if (network.fail) throw Error('browser offline'); return {statuses: state.tunnelStatuses};}, addLog() {}};
     const motion = {matches: reduced, addEventListener(type, listener) {this.listener = listener;}};
     const document = {hidden: false, events: {}, addEventListener(type, listener) {this.events[type] = listener;}, querySelectorAll: () => rows, createElement: () => animalNode()};
@@ -62,10 +63,42 @@ function harness({reduced = false} = {}) {
         setTimeout(callback, delay) { const id = ++nextTask; tasks.set(id, {callback, at: now + delay}); return id; },
         clearTimeout(id) {tasks.delete(id);},
     };
-    const context = {window, document, console};
+    const context = {window, document, console, setTimeout: window.setTimeout};
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../dist/js/app-tunnel.js'), 'utf8'), context);
     return {cfui, state, rows, pill, pillText, proto, dot, value, clock, motion, document, window, context, network, animal};
 }
+
+test('restart saves the selected profile without dropping advanced settings and never stops on a failed save', async () => {
+    const fields = {'restart-now': animalNode()};
+    for (const name of ['tunnel-name', 'token', 'custom-version', 'software-name', 'grace-period', 'retries', 'metrics-port', 'edge-bind-address']) {
+        fields[name + '-input'] = animalNode();
+    }
+    for (const name of ['autostart-toggle', 'autorestart-toggle', 'metrics-enable-toggle', 'no-tls-verify-toggle', 'region-select', 'protocol-select']) {
+        fields[name] = animalNode();
+    }
+    const requests = [];
+    const {cfui, state} = harness({fields, apiSend: async (path, method, body) => {
+        requests.push([path, method, body]);
+        if (requests.length === 1) throw Error('save failed');
+        if (method === 'PUT') return {active_tunnel_key: 'a', tunnels: [{key: 'a'}, body]};
+    }});
+    state.selectedTunnelKey = 'b';
+    Object.assign(state.config.tunnels[1], {name: 'old', log_level: 'warn', log_json: true, edge_ip_version: '4'});
+    cfui.wireTunnel();
+    cfui.writeConfigToForm(state.config);
+    fields['tunnel-name-input'].value = 'new';
+    const restart = fields['restart-now'].events.click;
+    await restart();
+    assert.equal(requests.length, 1);
+    assert.equal(state.config.tunnels[1].name, 'old');
+    assert.equal(fields['tunnel-name-input'].value, 'new');
+    await restart();
+    assert.deepEqual(requests.map(([path, method, body]) => [path, body.action || method]), [
+        ['/tunnels/b', 'PUT'], ['/tunnels/b', 'PUT'], ['/tunnels/b/control', 'stop'], ['/tunnels/b/control', 'start'],
+    ]);
+    const saved = state.config.tunnels[1];
+    assert.deepEqual([saved.name, saved.log_level, saved.log_json, saved.edge_ip_version], ['new', 'warn', true, '4']);
+});
 
 test('running instance only gets green with confirmed edge connectivity', () => {
     const {cfui} = harness();

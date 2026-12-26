@@ -64,13 +64,13 @@ The web UI is built into the binary. Configuration is stored in a local SQLite d
   - DDNS depends on Remote Tunnel Manager because it reuses the same Cloudflare API credentials.
 
 - **Optional local access protection**
-  - Existing and new installations remain accessible without a cfui account until protection is explicitly enabled from the Features page.
+  - Existing and new installations remain accessible without a cfui account until protection is explicitly enabled from the Settings tab.
   - Adds username/password sign-in for the local management API, plus password rotation, session revocation, sign-out, and disable controls in the existing UI.
   - Credentials and sessions are stored only in the local SQLite database; passwords use Argon2id and raw session tokens are not stored.
   - There are no authentication environment variables. MCP and WebDAV keep their own independent authentication controls.
 
 - **Configuration backup and restore**
-  - Export or import selected local configuration sections from the Features tab.
+  - Export or import selected local configuration sections from the Settings tab.
   - Password protection is optional, and sensitive credentials are excluded by default.
   - Import replaces only the selected sections and keeps all unselected sections unchanged.
 
@@ -171,7 +171,7 @@ http://localhost:14333
 
 1. Create or select one or more Cloudflare Tunnels in Cloudflare Zero Trust.
 2. Copy the tunnel token from the tunnel install command.
-3. Paste the token into a tunnel profile on the Tunnel Configuration page.
+3. Paste the token into a tunnel profile on the **Tunnels** tab.
 4. Save the configuration.
 5. Start the tunnel profile from the UI. Repeat for any other profiles you want to run.
 
@@ -179,7 +179,7 @@ The local tunnel runner does not require Cloudflare API credentials. API credent
 
 ## Local Access Protection
 
-Local access protection is optional and disabled by default, so upgrading does not require migrating historical users or changing the existing startup flow. To enable it, open **Features → Local access protection**, choose a username and password, and sign in through the custom cfui dialog.
+Local access protection is optional and disabled by default, so upgrading does not require migrating historical users or changing the existing startup flow. To enable it, open **Settings → Local access protection**, choose a username and password, and sign in through the custom cfui dialog.
 
 Enable protection before exposing a new cfui instance to an untrusted network. While protection is disabled, anyone who can reach cfui already has access to its management API and can be the first person to enable protection. No setup wizard or environment-variable credential path is added.
 
@@ -195,8 +195,9 @@ cfui can store multiple tunnel profiles. A tunnel profile contains the local clo
 
 ### Temporarily disable a remote route
 
-In **Remote Tunnel Manager** on `/local`, select a tunnel and choose **Disable** on a rule. cfui saves the full rule and its position before removing it from Cloudflare. **Enable** restores it before the final catch-all, which cannot be disabled. **Delete copy** only discards the local backup. Saved rules survive restarts in `DATA_DIR/data.db`, not in the JSON configuration export. Persist and back up the data directory.
+In **Routes** (Remote Tunnel Manager) on `/local`, select a tunnel and choose **Disable** on a rule. cfui saves the full rule and its position before removing it from Cloudflare. **Enable** restores it before the final catch-all, which cannot be disabled. **Delete copy** only discards the local backup. Saved rules survive restarts in `DATA_DIR/data.db`, not in the JSON configuration export. Persist and back up the data directory.
 
+- Search live and disabled rules by hostname, path, service or comment. Clear the search before reordering. **Check all** checks all live hostnames, not just the matches.
 - DNS is kept by default. You can opt to remove a single CNAME pointing to this tunnel for an unshared, non-wildcard hostname. Enabling recreates it if missing, without overwriting conflicting records. If the rule is live but DNS restoration failed, check the record and choose **Retry DNS**.
 - Online connectors apply the new configuration to new requests without a restart. Propagation and DNS caching take time. Existing connections may continue and other rules may still match. **Disabling a rule is not an access block.**
 - Avoid editing the tunnel in another console at the same time. After an uncertain update, reload and compare the live rule with the saved copy before deleting either.
@@ -221,7 +222,7 @@ S3 WebDAV file access does not use the Cloudflare API token. It uses the S3-comp
 
 ## Configuration Backup and Restore
 
-Open the **Features** tab and use the **Configuration backup and restore** card. Both export and import provide a section list:
+Open the **Settings** tab and use the **Configuration backup and restore** card. Both export and import provide a section list:
 
 - Tunnel configuration
 - Remote Tunnel Manager
@@ -344,7 +345,7 @@ analytics.read account-analytics.read
 
 ## S3 WebDAV
 
-S3 WebDAV is a feature-gated module. Enable it from the Features page, then create a mount from the S3 WebDAV page.
+S3 WebDAV is a feature-gated module. Enable it from the Settings tab, then create a mount from the S3 WebDAV page.
 
 ### Generic S3
 
@@ -407,7 +408,7 @@ curl -u 'user:password' \
 
 ## MCP
 
-Enable MCP from the Features page, then create a bearer token from the MCP page. Connect MCP clients to:
+Enable MCP from the Settings tab, then create a bearer token from the MCP page. Connect MCP clients to:
 
 ```text
 /mcp
@@ -469,6 +470,7 @@ Main endpoints:
 - `GET /api/config`
 - `POST /api/config`
 - `GET /api/tunnels`
+- `GET /api/tunnels?view=status` (only `active_tunnel_key` and `statuses`, no profile configuration)
 - `POST /api/tunnels`
 - `GET /api/tunnels/{key}`
 - `PUT /api/tunnels/{key}`

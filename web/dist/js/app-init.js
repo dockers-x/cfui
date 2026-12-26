@@ -5,58 +5,84 @@
     'use strict';
     const { state, $, loadLanguage, initTheme, updateMetricsVisibility, addLog,
             fetchVersion, fetchConfig, fetchFeatures, fetchStatus, syncWorkspaceFromRoute,
-            currentWorkspace,
-            fetchTunnelManagerSettings, maybeLoadTunnelManagerZones,
-            canLoadTunnelManagerZones, loadTunnelManagerConfig,
-            fetchMCPStatus, refreshDDNS, fetchS3Settings,
-            fetchOAuthStatus, loadOAuthOverview,
-            wireUI, wireLocalAuth, initializeLocalAuth, wireTunnel, wireLogs, wireServices, wireBackup, wireS3, wireOAuth,
-            disconnectLogStream, closeOAuthLiveStreams, toast } = window.cfui;
+            currentWorkspace, refreshTunnelManager, fetchMCPStatus, refreshDDNS, fetchS3Settings, t,
+            wireUI, wireLocalAuth, initializeLocalAuth, wireTunnel, wireLogs, wireServices, wireBackup, wireS3,
+            disconnectLogStream, toast } = window.cfui;
 
-    let statusTimer = null;
+    let workspaceEpoch = 0;
+    let localReady = false;
+    let oauthModules;
 
-    function startStatusPolling() {
-        if (statusTimer) return;
-        statusTimer = setInterval(fetchStatus, 2000);
-    }
-
-    function stopStatusPolling() {
-        if (!statusTimer) return;
-        clearInterval(statusTimer);
-        statusTimer = null;
-    }
-
-    async function loadLocalWorkspaceData() {
-        closeOAuthLiveStreams?.();
-        await fetchConfig({ required: true });
-        await fetchStatus({ required: true });
-        startStatusPolling();
-        window.cfuiBoot?.ready();
-        if (state.features.tunnel_manager) {
-            await fetchTunnelManagerSettings();
-            await maybeLoadTunnelManagerZones(true);
-            if (canLoadTunnelManagerZones()) await loadTunnelManagerConfig(true);
+    // Keep the console out of the local critical path. Register its handlers
+    // once, including when the user moves between workspaces via Back/Forward.
+    function loadConsole() {
+        if (!oauthModules) {
+            oauthModules = Promise.all([import('/js/app-oauth-data.js'), import('/js/app-oauth-setup.js')])
+                .then(() => import('/js/app-oauth.js'))
+                .then(() => window.cfui.wireOAuth())
+                .catch(err => { oauthModules = null; throw err; });
         }
-        if (state.features.mcp) await fetchMCPStatus();
-        if (state.features.ddns) await refreshDDNS();
-        if (state.features.s3_webdav) await fetchS3Settings();
+        return oauthModules;
     }
 
-    async function loadCloudflareWorkspaceData() {
-        stopStatusPolling();
-        disconnectLogStream(true);
-        if (!state.features.oauth_enabled) { window.cfuiBoot?.ready(); return; }
-        await fetchOAuthStatus?.();
-        await loadOAuthOverview?.();
-        window.cfuiBoot?.ready();
+    function pollWhenVisible(task, interval, enabled) {
+        let pending = false;
+        async function poll() {
+            if (!localReady || document.hidden || pending || !enabled()) return;
+            pending = true;
+            try { await task(); } finally { pending = false; }
+        }
+        setInterval(poll, interval);
+        document.addEventListener('visibilitychange', poll);
     }
 
-    async function loadWorkspaceData(workspace) {
-        if (workspace === 'cloudflare') {
-            await loadCloudflareWorkspaceData();
+    function loadSelectedTab() {
+        if (!localReady || currentWorkspace() !== 'local') return;
+        const { features, localTab } = state;
+        if (localTab === 'manager' && features.tunnel_manager) refreshTunnelManager();
+        if (localTab === 'mcp' && features.mcp) fetchMCPStatus();
+        if (localTab === 'ddns' && features.ddns) refreshDDNS();
+        if (localTab === 's3' && features.s3_webdav) fetchS3Settings();
+    }
+
+    async function loadWorkspaceData() {
+        const epoch = ++workspaceEpoch;
+        localReady = false;
+        if (currentWorkspace() === 'cloudflare') {
+            disconnectLogStream(true);
+            if (!state.features.oauth_enabled) return window.cfuiBoot?.ready();
+            const layout = $('oauth-layout');
+            layout.inert = true;
+            layout.setAttribute('aria-busy', 'true');
+            try {
+                await loadConsole();
+                if (epoch !== workspaceEpoch) return;
+                const status = await window.cfui.fetchOAuthStatus();
+                if (epoch !== workspaceEpoch) return;
+                // Account and zone lookups can be slow. Keep navigation and
+                // logout available as soon as the local session is known.
+                if (status?.logged_in) {
+                    $('oauth-resource-body').textContent = t('oauth_overview_loading');
+                    window.cfuiBoot?.ready();
+                }
+                await window.cfui.loadOAuthOverview();
+                if (epoch === workspaceEpoch) window.cfuiBoot?.ready();
+            } finally {
+                if (epoch === workspaceEpoch) {
+                    layout.inert = false;
+                    layout.removeAttribute('aria-busy');
+                }
+            }
             return;
         }
-        await loadLocalWorkspaceData();
+        window.cfui.closeOAuthLiveStreams?.();
+        await fetchConfig({ required: true });
+        if (epoch !== workspaceEpoch) return;
+        await fetchStatus({ required: true });
+        if (epoch !== workspaceEpoch) return;
+        localReady = true;
+        window.cfuiBoot?.ready();
+        loadSelectedTab();
     }
 
     async function init() {
@@ -68,25 +94,20 @@
         wireServices();
         wireBackup();
         wireS3();
-        wireOAuth?.();
-        await loadLanguage(state.currentLang, { required: true });
-        await initializeLocalAuth();
+        fetchVersion();
+        await Promise.all([loadLanguage(state.currentLang, { required: true }), initializeLocalAuth()]);
         updateMetricsVisibility();
         addLog({ key: 'system_ready' }, 'system');
-        await fetchVersion();
         await fetchFeatures({ required: true });
-        syncWorkspaceFromRoute?.({ replaceDefault: true });
-        document.addEventListener('workspacechange', (e) => {
-            loadWorkspaceData(e.detail?.workspace || 'local').catch((err) => {
-                console.error('workspace load failed', err);
-                toast.err(err.message);
-            });
+        syncWorkspaceFromRoute({ replaceDefault: true });
+        document.addEventListener('tabchange', loadSelectedTab);
+        document.addEventListener('workspacechange', () => {
+            loadWorkspaceData().catch(err => toast.err(err.message));
         });
-        setInterval(() => { if (!$('panel-ddns').hidden) fetchDDNSStatus(); }, 10000);
-        await loadWorkspaceData(currentWorkspace?.() || 'local');
+        pollWhenVisible(fetchStatus, 2000, () => true);
+        pollWhenVisible(window.cfui.fetchDDNSStatus, 10000, () => !$('panel-ddns').hidden);
+        await loadWorkspaceData();
     }
-
-    function fetchDDNSStatus() { return window.cfui.fetchDDNSStatus(); }
 
     window.addEventListener('beforeunload', () => disconnectLogStream(true));
 

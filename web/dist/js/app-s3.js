@@ -43,6 +43,7 @@
             state.s3.settings = data;
             state.s3.activeKey = data.active_key || data.mounts?.[0]?.key || 'default';
             renderS3Settings(data);
+            loadS3DomainOptions(data);
             fetchS3SyncJobs({ silent: true });
             const mount = activeMount();
             if (canBrowseFiles(data, mount)) await loadS3Files(state.s3.path || '/');
@@ -172,7 +173,7 @@
 
     function updateMountPager(shell, switcher, prev, next) {
         const max = Math.max(0, switcher.scrollWidth - switcher.clientWidth);
-        const overflow = max > 2;
+        const overflow = switcher.childElementCount > 1 && max > 2;
         const canPrev = overflow && switcher.scrollLeft > 2;
         const canNext = overflow && switcher.scrollLeft < max - 2;
         shell.dataset.overflow = String(overflow);
@@ -394,10 +395,26 @@
         help.textContent = t('s3_tunnel_uses_active_runner', { name: profile?.name || profile?.key || activeTunnelKey() });
     }
 
+    // Only the explicit "open tunnel rule" action may switch the manager's
+    // profile. Merely viewing S3 must not clear another profile's drafts.
+    function s3TunnelZones() {
+        return state.s3.zoneKey === activeTunnelKey() ? state.s3.zones : [];
+    }
+
+    async function loadS3DomainOptions(settings) {
+        if (state.localTab !== 's3' || !state.features.tunnel_manager || accessMode(settings) !== ACCESS_DEDICATED || dedicatedDomainMode(settings) !== DOMAIN_TUNNEL) return;
+        const key = activeTunnelKey();
+        const data = await apiGet('/tunnel-manager/zones' + activeTunnelQuery()).catch(() => null);
+        if (key !== activeTunnelKey() || state.s3.settings !== settings) return;
+        state.s3.zoneKey = key;
+        state.s3.zones = data?.zones || [];
+        renderS3TunnelDomainOptions();
+    }
+
     function renderS3TunnelDomainOptions(selected = '') {
         const select = $('s3-dedicated-tunnel-domain');
         if (!select) return;
-        const zones = state.tunnelManager?.zones || [];
+        const zones = s3TunnelZones();
         const existing = selected || select.value;
         select.innerHTML = '';
         const placeholder = document.createElement('option');
@@ -834,9 +851,11 @@
             state.s3.settings = data;
             state.s3.activeKey = data.active_key || state.s3.activeKey;
             renderS3Settings(data);
+            loadS3DomainOptions(data);
             const mount = activeMount();
             if (canBrowseFiles(data, mount)) await loadS3Files(state.s3.path || '/');
             toast.ok(t('s3_settings_saved'));
+            return data;
         } catch (err) {
             toast.err(t('s3_settings_save_failed') + ': ' + err.message);
             renderS3Settings(state.s3.settings);
@@ -873,7 +892,8 @@
         if (control) setBusy(control, true, t('s3_open_tunnel_rule'));
         try {
             if (!(await ensureTunnelManagerReady())) return;
-            await window.cfui.maybeLoadTunnelManagerZones?.(true);
+            state.s3.zoneKey = activeTunnelKey();
+            state.s3.zones = state.tunnelManager.zones;
             renderS3TunnelDomainOptions($('s3-dedicated-tunnel-domain')?.value || splitHostnameForZones(settings.dedicated_tunnel_hostname).domain);
             const subdomain = $('s3-dedicated-tunnel-subdomain')?.value;
             const domain = $('s3-dedicated-tunnel-domain')?.value;
@@ -896,10 +916,11 @@
                 });
                 if (!ok) return;
             }
-            await saveS3AccessSettings({
+            const saved = await saveS3AccessSettings({
                 dedicated_domain_mode: DOMAIN_TUNNEL,
                 dedicated_tunnel_hostname: hostname,
             });
+            if (!saved || state.tunnelManager.config !== cfg || state.localTab !== 's3') return;
             window.cfui.activateTab?.('manager');
             window.cfui.openTunnelEntryDialog?.({
                 index: existing?.index,
@@ -927,14 +948,16 @@
         }
         state.tunnelManager.selectedTunnelKey = activeTunnelKey();
         window.cfui.renderTunnelManagerProfileSelector?.();
-        await window.cfui.fetchTunnelManagerSettings?.();
-        const settings = state.tunnelManager?.settings || {};
+        const settings = await window.cfui.fetchTunnelManagerSettings();
+        const current = () => state.localTab === 's3' && state.tunnelManager.settings === settings && state.tunnelManager.selectedTunnelKey === activeTunnelKey();
+        if (!settings || !current()) return false;
         if (!settings.enabled || !settings.account_id || !settings.tunnel_id || !(settings.api_token_set || settings.api_key_set)) {
             toast.err(t('s3_tunnel_manager_required'));
             window.cfui.activateTab?.('manager');
             return false;
         }
         const verify = await apiSend('/tunnel-manager/verify-token' + activeTunnelQuery(), 'POST', { auth_mode: settings.auth_mode || 'token' });
+        if (!current()) return false;
         const missing = (verify.permissions || []).filter((perm) => perm.required && !perm.granted);
         if (!verify.valid || missing.length) {
             toast.err(t('s3_tunnel_permission_required'));
@@ -942,6 +965,7 @@
             return false;
         }
         await window.cfui.maybeLoadTunnelManagerZones?.(true);
+        if (!current()) return false;
         if (!(state.tunnelManager?.zones || []).length) {
             toast.err(t('s3_tunnel_domain_required'));
             window.cfui.activateTab?.('manager');
@@ -1970,7 +1994,7 @@
     function splitHostnameForZones(hostname) {
         hostname = normalizeHost(hostname);
         if (!hostname) return { subdomain: '', domain: '' };
-        const zones = (state.tunnelManager?.zones || []).map((zone) => zone.name).sort((a, b) => b.length - a.length);
+        const zones = s3TunnelZones().map((zone) => zone.name).sort((a, b) => b.length - a.length);
         for (const zone of zones) {
             const suffix = `.${zone}`;
             if (hostname === zone) return { subdomain: '', domain: zone };

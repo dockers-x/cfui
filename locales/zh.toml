@@ -331,6 +331,9 @@ other = "就绪"
 [manager_status_disabled]
 other = "已禁用"
 
+[manager_status_setup_for_tunnel]
+other = "待配置：{name}"
+
 [manager_status_ready_for_tunnel]
 other = "就绪：{name}"
 
@@ -578,10 +581,10 @@ other = "已从本地 Tunnel Token 自动解码。你也可以在这里或通过
 other = "无法从本地 Tunnel Token 解码账户 ID/隧道 ID；请手动填写或通过环境变量提供。"
 
 [local_tunnel_tab]
-other = "隧道配置"
+other = "本地隧道"
 
 [remote_tunnel_tab]
-other = "远程隧道管理"
+other = "远程路由"
 
 [manual_domain_option]
 other = "手动输入域名"
@@ -844,6 +847,9 @@ other = "未知"
 [ddns_status_running]
 other = "运行中"
 
+[ddns_status_no_credentials]
+other = "缺少凭据"
+
 [ddns_status_disabled]
 other = "已禁用"
 
@@ -914,7 +920,7 @@ other = "自动获取 IPv4"
 other = "自动获取 IPv6"
 
 [features_tab]
-other = "功能选项"
+other = "设置"
 
 [features_title]
 other = "功能选项设置"
@@ -2460,3 +2466,18 @@ other = "连接协议：{protocols}"
 
 [protocol_pending]
 other = "正在获取连接协议"
+
+[oauth_connection_settings]
+other = "OAuth 设置与权限"
+
+[route_search]
+other = "搜索域名、路径、服务或备注"
+
+[route_matches]
+other = "匹配 {count} / {total} 条（含已停用）。清空搜索后可排序。"
+
+[local_sections]
+other = "本地工具"
+
+[oauth_resource_loading]
+other = "正在加载资源…"

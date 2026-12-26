@@ -98,7 +98,6 @@
                     await saveProvidedDefaults(status, event.currentTarget);
                 });
                 useDefaultClient.title = t('oauth_client_id_use_default_title');
-                useDefaultClient.setAttribute('aria-label', t('oauth_client_id_use_default_title'));
                 assistActions.appendChild(useDefaultClient);
                 helper.appendChild(assistActions);
             }
@@ -167,7 +166,6 @@
                 await saveProvidedDefaults(status, event.currentTarget);
             });
             useDefault.title = t('oauth_relay_use_default_title');
-            useDefault.setAttribute('aria-label', t('oauth_relay_use_default_title'));
             const save = smallButton(t('save'), 'btn btn--sm btn--primary oauth-relay-save');
             save.type = 'submit';
             updateSaveState(save, input.value, configuredRelay);
@@ -185,7 +183,6 @@
             assistActions.className = 'oauth-relay-assist-actions';
             const selfHost = smallButton(t('oauth_relay_self_host'), 'btn btn--text oauth-relay-inline-action oauth-relay-self-host-action', openWorkerScriptDialog);
             selfHost.title = t('oauth_relay_self_host_title');
-            selfHost.setAttribute('aria-label', t('oauth_relay_self_host_title'));
             assistActions.append(useDefault, selfHost);
             helper.append(helperText, assistActions);
 
@@ -284,7 +281,6 @@
             }
             const checkAction = smallButton(t('oauth_relay_check'), 'btn btn--text oauth-relay-status-action', onCheck);
             checkAction.title = t('oauth_relay_check_title');
-            checkAction.setAttribute('aria-label', t('oauth_relay_check_title'));
             line.appendChild(checkAction);
             return line;
         }
@@ -532,7 +528,6 @@
                 const action = smallButton(options.actionLabel, 'btn btn--sm btn--ghost', options.action);
                 if (options.actionTitle) {
                     action.title = options.actionTitle;
-                    action.setAttribute('aria-label', options.actionTitle);
                 }
                 row.appendChild(action);
                 return row;
@@ -544,7 +539,6 @@
                     const action = smallButton(item.label, 'btn btn--sm btn--ghost', item.action);
                     if (item.title) {
                         action.title = item.title;
-                        action.setAttribute('aria-label', item.title);
                     }
                     actions.appendChild(action);
                 }

@@ -14,13 +14,11 @@ func TestAppInitStartsStatusPollingBeforeOptionalRemoteFeatures(t *testing.T) {
 	src := string(js)
 
 	statusIdx := strings.Index(src, "await fetchStatus({ required: true });")
-	intervalIdx := strings.Index(src, "setInterval(fetchStatus, 2000);")
-	managerIdx := strings.Index(src, "if (state.features.tunnel_manager)")
-	if statusIdx < 0 || intervalIdx < 0 || managerIdx < 0 {
-		t.Fatalf("app-init.js is missing expected init markers")
-	}
-	if statusIdx > managerIdx || intervalIdx > managerIdx {
-		t.Fatalf("tunnel status polling must start before optional Tunnel Manager remote initialization")
+	pollIdx := strings.Index(src, "pollWhenVisible(fetchStatus, 2000,")
+	bootIdx := strings.Index(src, "await loadWorkspaceData();")
+	optionalIdx := strings.Index(src, "loadSelectedTab();")
+	if statusIdx < 0 || pollIdx < 0 || bootIdx < 0 || optionalIdx < 0 || pollIdx > bootIdx || statusIdx > optionalIdx {
+		t.Fatal("status polling must be registered and core data loaded before optional tab services")
 	}
 }
 

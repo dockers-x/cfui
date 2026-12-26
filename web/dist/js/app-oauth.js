@@ -69,8 +69,10 @@
     async function fetchOAuthStatus() {
         if (!state.features?.oauth_enabled) return null;
         try {
-            const previousCurrentID = state.oauth.status?.current?.id || '';
+            const previous = state.oauth.status;
+            const previousCurrentID = previous?.current?.id || '';
             const status = await apiGet('/oauth/status');
+            if (previous !== state.oauth.status) return state.oauth.status;
             state.oauth.status = status;
             const nextCurrentID = status?.current?.id || '';
             if (previousCurrentID && previousCurrentID !== nextCurrentID) {
@@ -288,7 +290,13 @@
         }
     }
 
-    async function loadOAuthOverview() {
+    // The account list, zones and initial resource belong to one selection.
+    // A sign-out or another selection invalidates the whole chain, not just
+    // its final render. In particular, never start the next request as a new user.
+    let overviewEpoch = 0;
+    async function loadOAuthOverview({ reloadAccounts = true } = {}) {
+        const epoch = ++overviewEpoch, resource = resourceEpoch;
+        const current = () => epoch === overviewEpoch;
         if (!state.features?.oauth_enabled) {
             renderOAuthAccounts();
             renderOAuthResource();
@@ -297,32 +305,39 @@
         if (!state.oauth.status?.logged_in) {
             renderOAuthAccounts();
             await loadOAuthValidationArchives({ render: false });
-            renderOAuthResource();
+            if (current() && resource === resourceEpoch) renderOAuthResource();
             return;
         }
-        await loadOAuthAccounts();
-        if (canRead('zones')) await loadOAuthZones();
+        if (reloadAccounts) await loadOAuthAccounts(current);
+        if (!current()) return;
+        if (canRead('zones')) await loadOAuthZones(current);
+        if (!current() || resource !== resourceEpoch) return;
         ensureVisibleResource();
         await loadOAuthCurrentResource();
+        if (!current() || resource !== resourceEpoch) return;
         loadOAuthValidationArchives({ render: false });
         renderOAuthResource();
     }
 
     async function loadOAuthOverviewSummary() {
         if (!state.oauth.status?.logged_in) return;
+        const epoch = overviewEpoch;
         const params = new URLSearchParams();
         if (state.oauth.selectedAccountId) params.set('account_id', state.oauth.selectedAccountId);
         state.oauth.overviewLoading = true;
         state.oauth.overviewError = '';
         renderOAuthResource();
         try {
-            state.oauth.overview = await apiGet('/cf/overview' + (params.toString() ? `?${params.toString()}` : ''));
+            const data = await apiGet('/cf/overview' + (params.toString() ? `?${params.toString()}` : ''));
+            if (epoch !== overviewEpoch) return;
+            state.oauth.overview = data;
             state.oauth.overviewError = '';
         } catch (err) {
+            if (epoch !== overviewEpoch) return;
             state.oauth.overview = null;
             state.oauth.overviewError = err.message;
         } finally {
-            state.oauth.overviewLoading = false;
+            if (epoch === overviewEpoch) state.oauth.overviewLoading = false;
         }
     }
 
@@ -450,18 +465,20 @@
         }
     }
 
-    async function loadOAuthAccounts() {
+    async function loadOAuthAccounts(current) {
         state.oauth.accountsError = '';
         try {
             const resp = await apiGet('/cf/accounts');
+            if (!current()) return;
             state.oauth.accounts = Array.isArray(resp.data) ? resp.data : [];
             state.oauth.accountsSession = resp.session || state.oauth.accountsSession || null;
             state.oauth.accountsCapabilities = resp.capabilities || state.oauth.accountsCapabilities || null;
-            if (!state.oauth.selectedAccountId && state.oauth.accounts.length) {
-                state.oauth.selectedAccountId = state.oauth.accounts[0].id;
+            if (!state.oauth.accounts.some(a => a.id === state.oauth.selectedAccountId)) {
+                state.oauth.selectedAccountId = state.oauth.accounts[0]?.id || '';
             }
             renderOAuthAccounts();
         } catch (err) {
+            if (!current()) return;
             state.oauth.accounts = [];
             state.oauth.accountsError = err.message || String(err);
             renderOAuthAccounts();
@@ -469,11 +486,12 @@
         }
     }
 
-    async function loadOAuthZones() {
+    async function loadOAuthZones(current) {
         state.oauth.zonesError = '';
         try {
             const query = state.oauth.selectedAccountId ? `?account_id=${encodeURIComponent(state.oauth.selectedAccountId)}` : '';
             const resp = await apiGet('/cf/zones' + query);
+            if (!current()) return;
             state.oauth.zones = Array.isArray(resp.data) ? resp.data : [];
             state.oauth.zonesSession = resp.session || state.oauth.zonesSession || null;
             state.oauth.zonesCapabilities = resp.capabilities || state.oauth.zonesCapabilities || null;
@@ -485,6 +503,7 @@
                 resetZoneDetail();
             }
         } catch (err) {
+            if (!current()) return;
             state.oauth.zones = [];
             state.oauth.zonesError = err.message || String(err);
             renderOAuthError(err.message);
@@ -496,18 +515,23 @@
             resetZoneDetail();
             return;
         }
+        const epoch = overviewEpoch;
+        const current = () => epoch === overviewEpoch && state.oauth.selectedZoneId === zoneID;
         state.oauth.zoneDetailLoading = true;
         state.oauth.zoneDetailError = '';
         if (state.oauth.zoneDetail?.zone?.id !== zoneID) state.oauth.zoneDetail = null;
         renderOAuthResource();
         try {
-            state.oauth.zoneDetail = await apiGet('/cf/zones/' + encodeURIComponent(zoneID));
+            const detail = await apiGet('/cf/zones/' + encodeURIComponent(zoneID));
+            if (!current()) return;
+            state.oauth.zoneDetail = detail;
             state.oauth.zoneDetailError = '';
         } catch (err) {
+            if (!current()) return;
             state.oauth.zoneDetail = null;
             state.oauth.zoneDetailError = err.message;
         } finally {
-            state.oauth.zoneDetailLoading = false;
+            if (current()) state.oauth.zoneDetailLoading = false;
         }
         if (canRead('dns')) await loadZoneDNSCount(zoneID);
         else resetZoneDNSCount();
@@ -542,15 +566,21 @@
         }
     }
 
+    let dnsEpoch = 0;
     async function loadOAuthDNS() {
-        if (!state.oauth.selectedZoneId) return;
+        const zone = state.oauth.selectedZoneId, identity = state.oauth.status?.current?.id;
+        const epoch = ++dnsEpoch;
+        if (!zone) return;
+        const current = () => epoch === dnsEpoch && zone === state.oauth.selectedZoneId && identity === state.oauth.status?.current?.id;
         try {
-            const resp = await apiGet('/cf/dns?zone_id=' + encodeURIComponent(state.oauth.selectedZoneId));
+            const resp = await apiGet('/cf/dns?zone_id=' + encodeURIComponent(zone));
+            if (!current()) return;
             state.oauth.dnsRecords = Array.isArray(resp.data) ? resp.data : [];
             state.oauth.dnsSession = resp.session || state.oauth.dnsSession || null;
             state.oauth.dnsCapabilities = resp.capabilities || state.oauth.dnsCapabilities || null;
             state.oauth.dnsRecordsError = '';
         } catch (err) {
+            if (!current()) return;
             state.oauth.dnsRecords = [];
             state.oauth.dnsRecordsError = err.message || String(err);
         }
@@ -2664,6 +2694,12 @@
     }
 
     function renderOAuthStatus(status) {
+        const settings = $('oauth-settings');
+        const signedIn = String(!!status?.logged_in);
+        if (settings.dataset.signedIn !== signedIn) {
+            settings.open = !status?.logged_in;
+            settings.dataset.signedIn = signedIn;
+        }
         const client = $('oauth-client-id');
         if (client) {
             client.innerHTML = '';
@@ -2698,6 +2734,7 @@
             setOAuthStatus('warn', t('oauth_not_configured'), {
                 label: t('oauth_status_configure'),
                 action: () => {
+                    settings.open = true;
                     if (!String(status?.config?.client_id || '').trim()) {
                         oauthSetup.focusClientIDInput();
                     } else {
@@ -3234,6 +3271,9 @@
     }
 
     function renderOAuthAccounts() {
+        const toggle = $('oauth-account-toggle');
+        toggle.querySelector('span').textContent = selectedAccountName() || t('oauth_accounts');
+        toggle.setAttribute('aria-label', [t('oauth_accounts'), selectedAccountName()].filter(Boolean).join(': '));
         const list = $('oauth-account-list');
         if (!list) return;
         list.innerHTML = '';
@@ -3264,21 +3304,17 @@
             button.addEventListener('click', async () => {
                 state.oauth.selectedAccountId = account.id;
                 state.oauth.selectedZoneId = '';
+                state.oauth.zones = [];
                 resetOverview();
                 resetZoneDetail();
+                resetSelectedZoneResources();
                 resetTunnelDetail();
                 resetWorkerDetail();
                 resetStorageDetail();
-                resetSnippetDetail();
-                resetWAFDetail();
-                resetAnalyticsDetail();
                 resetUsageDetail();
-                state.oauth.dnsFormMode = '';
-                state.oauth.dnsEditingId = '';
                 renderOAuthAccounts();
-                if (canRead('zones')) await loadOAuthZones();
-                await loadOAuthCurrentResource();
-                renderOAuthResource();
+                $('oauth-resource-body').replaceChildren(empty(t('oauth_resource_loading')));
+                await loadOAuthOverview({ reloadAccounts: false });
             });
             list.appendChild(button);
         }
@@ -3315,11 +3351,21 @@
         else renderZones(body);
     }
 
+    let resourceEpoch = 0;
     async function switchOAuthResource(resource) {
+        const epoch = ++resourceEpoch;
         state.oauth.resource = resource || 'zones';
         resetOAuthResourceDetail(state.oauth.resource);
-        await loadOAuthCurrentResource();
-        renderOAuthResource();
+        updateOAuthResourceTabs();
+        const body = $('oauth-resource-body');
+        body.setAttribute('aria-busy', 'true');
+        body.replaceChildren(empty(t('oauth_resource_loading')));
+        try {
+            await loadOAuthCurrentResource();
+            if (epoch === resourceEpoch) renderOAuthResource();
+        } finally {
+            if (epoch === resourceEpoch) body.removeAttribute('aria-busy');
+        }
     }
 
     function resetOAuthResourceDetail(resource) {
@@ -4343,16 +4389,15 @@
             body.appendChild(empty(t('oauth_no_dns')));
             return;
         }
-        body.appendChild(dnsFilterNode());
-        const filteredRecords = filteredDNSRecords();
-        if (!filteredRecords.length) {
-            body.appendChild(empty(t('oauth_dns_no_matches')));
-            return;
-        }
-        for (const record of filteredRecords) {
+        const rows = [];
+        const filter = dnsFilterNode(rows);
+        body.appendChild(filter.node);
+        for (const record of state.oauth.dnsRecords) {
             const proxied = record.proxied == null ? '' : (record.proxied ? t('proxied') : t('dns_only'));
             if (canEdit && state.oauth.dnsEditingId === record.id) {
-                body.appendChild(dnsFormNode(record));
+                const form = dnsFormNode(record);
+                rows.push({ node: form, editing: true });
+                body.appendChild(form);
                 continue;
             }
             const actions = [];
@@ -4371,8 +4416,11 @@
                 }));
                 actions.push(smallButton(t('delete'), 'btn btn--sm btn--ghost', () => deleteDNSRecord(record)));
             }
-            body.appendChild(rowNode(`${record.type} ${record.name}`, `${record.content} · TTL ${record.ttl || 1} ${proxied}`.trim(), actions));
+            const node = rowNode(`${record.type} ${record.name}`, `${record.content} · TTL ${record.ttl || 1} ${proxied}`.trim(), actions);
+            rows.push({ node, text: dnsRecordSearchText(record) });
+            body.appendChild(node);
         }
+        filter.update();
     }
 
     function renderTunnels(body) {
@@ -10286,7 +10334,7 @@
         return payload;
     }
 
-    function dnsFilterNode() {
+    function dnsFilterNode(rows) {
         const wrap = document.createElement('div');
         wrap.className = 'oauth-filter-bar';
         const input = textInput(state.oauth.dnsFilter || '', 'search');
@@ -10295,25 +10343,29 @@
         input.setAttribute('aria-label', t('oauth_dns_search_label'));
         input.autocomplete = 'off';
         input.spellcheck = false;
-        input.addEventListener('input', () => {
-            state.oauth.dnsFilter = input.value;
-            renderOAuthResource();
-            requestAnimationFrame(() => {
-                const next = document.querySelector('[data-oauth-dns-filter="true"]');
-                if (!next) return;
-                next.focus();
-                const end = next.value.length;
-                next.setSelectionRange(end, end);
-            });
-        });
         const meta = document.createElement('div');
         meta.className = 'oauth-filter-meta';
-        meta.textContent = t('oauth_dns_search_count', {
-            n: filteredDNSRecords().length,
-            m: state.oauth.dnsRecords.length,
-        });
-        wrap.append(input, meta);
-        return wrap;
+        meta.setAttribute('role', 'status');
+        const noMatches = empty(t('oauth_dns_no_matches'));
+        // Preserve the input, caret and any unfinished create/edit form. Only
+        // rows whose membership changed need a DOM mutation.
+        function update() {
+            state.oauth.dnsFilter = input.value;
+            const query = normalizeFilterText(input.value);
+            let n = 0;
+            for (const { node, text, editing } of rows) {
+                const match = editing || !query || text.includes(query);
+                if (match) n++;
+                if (match === node.hidden) node.hidden = !match;
+            }
+            const label = t('oauth_dns_search_count', { n, m: rows.length });
+            if (meta.textContent !== label) meta.textContent = label;
+            noMatches.hidden = n !== 0;
+        }
+        input.addEventListener('input', e => { if (!e.isComposing) update(); });
+        input.addEventListener('compositionend', update);
+        wrap.append(input, meta, noMatches);
+        return { node: wrap, update };
     }
 
     function zoneSettingActionsNode() {
@@ -10917,6 +10969,12 @@
     }
 
     function resetOAuthResourceState({ keepStatus = false } = {}) {
+        overviewEpoch++;
+        dnsEpoch++;
+        resourceEpoch++;
+        $('oauth-layout').inert = false;
+        $('oauth-layout').removeAttribute('aria-busy');
+        $('oauth-resource-body').removeAttribute('aria-busy');
         const status = state.oauth.status;
         state.oauth.accounts = [];
         state.oauth.accountsSession = null;
@@ -11504,12 +11562,16 @@
     }
 
     function updateOAuthResourceTabs() {
+        const picker = $('oauth-resource-picker');
+        picker.replaceChildren();
         $$('.oauth-resource-tab').forEach((btn) => {
             const definition = resourceDefinitions.find((item) => item.id === btn.dataset.oauthResource);
             const visible = !definition || canSeeResource(definition);
             btn.hidden = !visible;
+            if (visible) picker.add(new Option(btn.textContent, btn.dataset.oauthResource));
             btn.setAttribute('aria-pressed', String(btn.dataset.oauthResource === state.oauth.resource));
         });
+        picker.value = state.oauth.resource;
     }
 
     function formatDate(value) {
@@ -11588,6 +11650,16 @@
     }
 
     function wireOAuth() {
+        $('oauth-account-toggle').addEventListener('click', e => {
+            const toggle = e.currentTarget;
+            toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+        });
+        $('oauth-resource-picker').addEventListener('change', e => switchOAuthResource(e.target.value));
+        document.addEventListener('localechange', () => {
+            if (!state.oauth.status) return;
+            updateOAuthResourceTabs();
+            renderOAuthAccounts();
+        });
         $('oauth-login')?.addEventListener('click', startOAuthLogin);
         $('oauth-logout')?.addEventListener('click', logoutOAuth);
         $('oauth-worker-script-copy')?.addEventListener('click', async () => {

@@ -32,6 +32,8 @@
     function readConfigFromForm() {
         const selected = selectedTunnelProfile();
         return {
+            // PUT replaces the entire profile, including fields not exposed by the form.
+            ...selected,
             token: $('token-input').value.trim(),
             name: $('tunnel-name-input')?.value.trim() || selected?.name || 'Tunnel',
             key: selected?.key || state.selectedTunnelKey || state.config.active_tunnel_key || 'default',
@@ -77,6 +79,7 @@
 
     function comparableLocalConfig(cfg = {}) {
         return {
+            key: cfg.key || '',
             name: cfg.name || '',
             token: cfg.token || '',
             custom_tag: cfg.custom_tag || '',
@@ -111,15 +114,17 @@
 
     /* ---- Config fetch / save ---- */
 
-    async function fetchConfig({ required = false } = {}) {
+    async function fetchConfig({ required = false, preserveDraft = false } = {}) {
         try {
             const data = await apiGet('/config');
+            const keepDraft = preserveDraft && selectedTunnelKey() === selectedTunnelKey(data) && isLocalConfigDirty();
             state.config = data;
             const handoffKey = consumeLocalTunnelHandoffKey(data);
             state.selectedTunnelKey = selectExistingTunnelKey(handoffKey || state.selectedTunnelKey || data.active_tunnel_key, data);
             if (handoffKey || !state.tunnelManager.selectedTunnelKey) state.tunnelManager.selectedTunnelKey = state.selectedTunnelKey;
             renderTunnelProfileSelector();
             window.cfui.renderTunnelManagerProfileSelector?.();
+            if (keepDraft && !handoffKey) return;
             writeConfigToForm(data);
             state.localConfigSignature = localConfigSignature(readConfigFromForm());
         } catch (err) {
@@ -133,9 +138,9 @@
         const cfg = readConfigFromForm();
         const sig = localConfigSignature(cfg);
         const saved = state.localConfigSignature || localConfigSignature(state.config || {});
-        if (sig === saved) {
+        if (!state.pendingConfigSave && sig === saved) {
             updateRestartHint();
-            return state.pendingConfigSave || Promise.resolve(state.config);
+            return Promise.resolve(state.config);
         }
         if (state.pendingConfigSave && state.pendingConfigSignature === sig) {
             return state.pendingConfigSave;
@@ -145,11 +150,18 @@
         state.pendingConfigSignature = sig;
         const p = (async () => {
             try { await prev; } catch { /* ignore */ }
-            if (seq !== saveSeq) return;
             try {
-                const key = encodeURIComponent(cfg.key || state.selectedTunnelKey || state.config.active_tunnel_key || 'default');
-                await apiSend(`/tunnels/${key}`, 'PUT', cfg);
-                await fetchConfig();
+                // PUT returns the canonical profiles. Do not issue a second GET
+                // or write over a different profile / edits made while saving.
+                const data = await apiSend(`/tunnels/${encodeURIComponent(cfg.key)}`, 'PUT', cfg);
+                state.config.tunnels = data.tunnels;
+                state.config.active_tunnel_key = data.active_tunnel_key;
+                renderTunnelProfileSelector();
+                window.cfui.renderTunnelManagerProfileSelector?.();
+                if (cfg.key !== selectedTunnelKey()) return false;
+                state.localConfigSignature = localConfigSignature(selectedTunnelProfile());
+                if (seq !== saveSeq || sig !== localConfigSignature(readConfigFromForm())) return false;
+                writeConfigToForm(state.config);
                 state.localConfigSignature = localConfigSignature(readConfigFromForm());
                 if (showFeedback) {
                     ['tunnel-name-input','token-input','custom-version-input','software-name-input',
@@ -164,9 +176,10 @@
                 /* Restart-required hint */
                 updateRestartHint();
             } catch (err) {
-                if (seq !== saveSeq) return;
+                if (seq !== saveSeq) return false;
                 window.cfui.addLog({ key: 'config_save_failed', params: { err: err.message } }, 'error');
                 toast.err(t('config_save_failed'));
+                return false;
             } finally {
                 if (seq === saveSeq) {
                     state.pendingConfigSave = null;
@@ -338,22 +351,23 @@
 
     async function restartTunnel() {
         const btn = $('restart-now');
-        const key = encodeURIComponent(selectedTunnelKey());
-        setBusy(btn, true, t('stopping'));
+        const key = selectedTunnelKey();
+        const control = `/tunnels/${encodeURIComponent(key)}/control`;
+        setBusy(btn, true, t('saving'));
         try {
-            await apiSend(`/tunnels/${key}/control`, 'POST', { action: 'stop' });
+            if (await saveConfig({ showFeedback: false, source: 'button' }) === false || key !== selectedTunnelKey()) return;
+            btn.querySelector('.text').textContent = t('stopping');
+            await apiSend(control, 'POST', { action: 'stop' });
+            delete state.runningSigs[key];
             await sleep(1200);
-            setBusy(btn, true, t('starting'));
-            /* Re-save current config before restart */
-            await saveConfig({ showFeedback: false, source: 'button' });
-            await apiSend(`/tunnels/${key}/control`, 'POST', { action: 'start' });
+            btn.querySelector('.text').textContent = t('starting');
+            await apiSend(control, 'POST', { action: 'start' });
             toast.ok(t('tunnel_restarted'));
         } catch (err) {
             toast.err(err.message);
         } finally {
             setBusy(btn, false);
-            delete state.runningSigs[selectedTunnelKey()];
-            $('restart-hint').hidden = true;
+            updateRestartHint();
             setTimeout(fetchStatus, 800);
         }
     }
@@ -362,7 +376,7 @@
 
     async function fetchStatus({ required = false } = {}) {
         try {
-            const data = await apiGet('/tunnels');
+            const data = await apiGet('/tunnels?view=status');
             state.statusFailCount = 0;
             state.tunnelStatuses = data.statuses || {};
             if (data.active_tunnel_key && state.config) {
@@ -525,8 +539,12 @@
             }
             if (editingThis && (isLocalConfigDirty() || state.pendingConfigSave)) {
                 setBusy(btn, true, t('saving'));
-                try { await saveConfig({ showFeedback: false, source: 'button' }); } catch { /* */ }
+                const saved = await saveConfig({ showFeedback: false, source: 'button' });
                 setBusy(btn, false);
+                if (saved === false || key !== selectedTunnelKey()) {
+                    updateSelectedTunnelAction();
+                    return;
+                }
             }
         }
         setBusy(btn, true, t(action === 'start' ? 'starting' : 'stopping'));
@@ -537,14 +555,11 @@
             if (action === 'start') delete state.runningSigs[key];
             setTimeout(fetchStatus, 500);
         } catch (err) {
-            if (action === 'stop') {
-                toast.ok(t('tunnel_stop_requested'));
-                setTimeout(fetchStatus, 500);
-            } else {
-                toast.err(err.message);
-            }
+            toast.err(err.message);
+            setTimeout(fetchStatus, 500);
         } finally {
             setBusy(btn, false);
+            updateSelectedTunnelAction();
         }
     }
 
@@ -602,9 +617,8 @@
     }
 
     function remoteTunnelProfileLabel(profile) {
-        if (!profile?.remote_management_enabled && !profile?.tunnel_id && !profile?.account_id) return '';
-        const id = shortIdentifier(profile.tunnel_id || profile.account_id || '');
-        return id ? t('tunnel_profile_cloudflare_linked_id', { id }) : t('tunnel_profile_cloudflare_linked');
+        const id = shortIdentifier(profile?.tunnel_id || profile?.account_id);
+        return id ? t('tunnel_profile_cloudflare_linked_id', { id }) : '';
     }
 
     function appendTunnelProfileOptions(select, profiles) {
@@ -734,12 +748,16 @@
     }
 
     function updateSelectedTunnelAction(selected = selectedTunnelProfile()) {
+        const name = $('selected-tunnel-name');
+        const label = selected?.name || selected?.key || '';
+        if (name && name.textContent !== label) name.textContent = label;
         const actionBtn = $('selected-tunnel-action');
         if (!actionBtn || actionBtn.getAttribute('aria-busy') === 'true') return;
         const key = selected?.key || selectedTunnelKey();
         const st = (state.tunnelStatuses || {})[key] || {};
         const active = st.running || ['starting', 'stopping', 'reconnecting'].includes(st.status);
         const action = active ? 'stop' : 'start';
+        actionBtn.setAttribute('aria-describedby', 'selected-tunnel-name');
         actionBtn.dataset.action = action;
         actionBtn.dataset.key = key;
         actionBtn.classList.toggle('btn--primary', !active);

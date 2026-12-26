@@ -331,6 +331,9 @@ other = "Ready"
 [manager_status_disabled]
 other = "Disabled"
 
+[manager_status_setup_for_tunnel]
+other = "Setup required: {name}"
+
 [manager_status_ready_for_tunnel]
 other = "Ready: {name}"
 
@@ -578,10 +581,10 @@ other = "Automatically decoded from the local Tunnel Token. You can override it 
 other = "Could not decode Account ID/Tunnel ID from the local Tunnel Token; enter it manually or via environment variables."
 
 [local_tunnel_tab]
-other = "Tunnel Configuration"
+other = "Tunnels"
 
 [remote_tunnel_tab]
-other = "Remote Tunnel Manager"
+other = "Routes"
 
 [manual_domain_option]
 other = "Manual domain"
@@ -844,6 +847,9 @@ other = "Unknown"
 [ddns_status_running]
 other = "Running"
 
+[ddns_status_no_credentials]
+other = "Credentials required"
+
 [ddns_status_disabled]
 other = "Disabled"
 
@@ -914,7 +920,7 @@ other = "Auto-detect IPv4"
 other = "Auto-detect IPv6"
 
 [features_tab]
-other = "Features"
+other = "Settings"
 
 [features_title]
 other = "Features"
@@ -2460,3 +2466,18 @@ other = "Transport protocols: {protocols}"
 
 [protocol_pending]
 other = "Detecting connection protocol"
+
+[oauth_connection_settings]
+other = "OAuth settings and permissions"
+
+[route_search]
+other = "Search hosts, paths, services or notes"
+
+[route_matches]
+other = "{count} of {total} routes, including disabled ones. Clear search to reorder."
+
+[local_sections]
+other = "Local tools"
+
+[oauth_resource_loading]
+other = "Loading resources…"

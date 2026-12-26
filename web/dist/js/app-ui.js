@@ -276,6 +276,7 @@
         });
         $$('.tab-panel').forEach((p) => { p.hidden = p.id !== `panel-${name}`; });
         revealLocalTab(tab.parentElement, tab);
+        state.localTab = name;
         localStorage.setItem('lastLocalTab', name);
         localStorage.setItem('lastTab', name);
         document.dispatchEvent(new CustomEvent('tabchange', { detail: { name } }));

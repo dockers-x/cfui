@@ -4,6 +4,12 @@
 (() => {
     'use strict';
     const { state, $, t, apiGet, apiSend, toast, setBusy, flashField, setTokenVisible } = window.cfui;
+    let settingsEpoch = 0;
+    let settingsEdits = 0;
+    let configEpoch = 0;
+    let writingConfig = null;
+    const checkRows = new Map();
+    const routeRows = [];
     let ruleCheckEpoch = 0;
     const latestRuleCheckEpoch = new Map();
 
@@ -37,7 +43,6 @@
         show('tab-mcp', classic && !!data.mcp);
         show('tab-s3', classic && !!data.s3_webdav);
         show('tab-features', classic);
-        window.cfui.syncWorkspaceFromRoute?.();
     }
 
     const permissionLabelKeys = {
@@ -60,12 +65,6 @@
             if ($('feature-ddns-toggle')) { $('feature-ddns-toggle').checked = !!data.ddns; $('feature-ddns-toggle').disabled = !data.tunnel_manager; }
             if ($('feature-mcp-toggle')) $('feature-mcp-toggle').checked = !!data.mcp;
             renderS3FeatureToggle(data);
-            if (key === 'tunnel_manager') await fetchTunnelManagerSettings();
-            if (key === 'ddns') await fetchDDNSConfig();
-            if (key === 's3_webdav') {
-                await window.cfui.fetchS3Settings?.();
-                if (value) await window.cfui.loadS3Files?.('/');
-            }
             toast.ok(t('feature_updated'));
         } catch (err) {
             toast.err(err.message);
@@ -113,9 +112,7 @@
     }
 
     function tunnelManagerKey() {
-        const key = selectExistingTunnelKey(state.tunnelManager.selectedTunnelKey || activeTunnelKey());
-        state.tunnelManager.selectedTunnelKey = key;
-        return key;
+        return selectExistingTunnelKey(state.tunnelManager.selectedTunnelKey || activeTunnelKey());
     }
 
     function tunnelManagerQuery() {
@@ -168,6 +165,17 @@
         }
         const profiles = tunnelProfiles();
         const current = tunnelManagerKey();
+        // Local editor, S3 and OAuth handoffs can also select a profile.
+        const manager = state.tunnelManager;
+        if (profiles.length && manager.boundKey !== current) {
+            manager.selectedTunnelKey = current;
+            manager.boundKey = current;
+            manager.settings = {};
+            settingsEdits = 0;
+            resetManagerRoutes();
+            $('manager-settings').open = true;
+            renderTunnelManagerSettings(manager.settings);
+        }
         appendTunnelProfileOptionGroups(select, profiles, activeTunnelKey());
         select.value = current;
         select.disabled = profiles.length <= 1;
@@ -175,47 +183,86 @@
         renderTunnelManagerProfileSummary();
     }
 
-    async function onManagerTunnelChange() {
-        const key = $('manager-tunnel-select')?.value || activeTunnelKey();
-        state.tunnelManager.selectedTunnelKey = selectExistingTunnelKey(key);
-        state.tunnelManager.zones = [];
-        state.tunnelManager.zonesLoaded = false;
-        state.tunnelManager.config = null;
-        state.tunnelManager.checks = {};
-        state.tunnelManager.checkSnapshot = null;
-        if ($('manager-config-panel')) $('manager-config-panel').hidden = true;
-        renderTunnelManagerProfileSelector();
-        await fetchTunnelManagerSettings();
-        if (canLoadTunnelManagerZones()) await loadTunnelManagerZones(true);
-        else renderTunnelManagerZones();
+    function resetManagerRoutes() {
+        Object.assign(state.tunnelManager, {
+            zones: [], zonesLoaded: false, config: null, checks: {}, checkSnapshot: null,
+        });
+        checkRows.clear();
+        routeRows.length = 0;
+        latestRuleCheckEpoch.clear();
+        $('manager-config-panel').hidden = true;
+        $('manager-verify-result').hidden = true;
+        $('manager-rule-search').value = '';
+        $('manager-rules-list').classList.remove('is-filtered');
+        $('manager-rules-list').replaceChildren();
+        $('manager-saved-list').replaceChildren();
+        renderTunnelManagerZones();
+    }
+
+    function onManagerTunnelChange() {
+        state.tunnelManager.selectedTunnelKey = $('manager-tunnel-select').value;
+        refreshTunnelManager();
+    }
+
+    async function refreshTunnelManager() {
+        const settings = await fetchTunnelManagerSettings();
+        if (settings) await refreshManagerRoutes();
+    }
+
+    async function refreshManagerRoutes() {
+        await Promise.all([
+            maybeLoadTunnelManagerZones(true),
+            canLoadTunnelManagerDetails() && loadTunnelManagerConfig(true),
+        ]);
+    }
+
+    function applyManagerSettings(data) {
+        const previous = state.tunnelManager.settings;
+        if (previous.account_id !== data.account_id || previous.tunnel_id !== data.tunnel_id ||
+            canLoadTunnelManagerDetails(previous) !== canLoadTunnelManagerDetails(data)) {
+            resetManagerRoutes();
+            if (!settingsEdits) $('manager-settings').open = !canLoadTunnelManagerDetails(data);
+        }
+        state.tunnelManager.settings = data;
+        renderTunnelManagerSettings(data);
     }
 
     async function fetchTunnelManagerSettings() {
+        const key = tunnelManagerKey(), epoch = ++settingsEpoch;
+        const current = () => key === tunnelManagerKey() && epoch === settingsEpoch;
         try {
             renderTunnelManagerProfileSelector();
             const data = await apiGet('/tunnel-manager/settings' + tunnelManagerQuery());
-            state.tunnelManager.settings = data;
-            renderTunnelManagerSettings(data);
+            if (!current()) return;
+            applyManagerSettings(data);
+            return data;
         } catch (err) {
+            if (!current()) return;
             setManagerStatus('error', t('error_generic', { err: err.message }));
             window.cfui.addLog({ key: 'tunnel_manager_settings_failed', params: { err: err.message } }, 'error');
         }
     }
 
     function renderTunnelManagerSettings(s) {
-        $('manager-enable-toggle').checked = !!s.enabled;
-        $('manager-account-id').value = s.account_id || '';
-        $('manager-tunnel-id').value = s.tunnel_id || '';
-        $('manager-auth-mode').value = s.auth_mode === 'key' ? 'key' : 'token';
-        $('manager-api-email').value = s.api_email || '';
-        $('manager-api-token').value = s.api_token || '';
-        $('manager-api-key').value = s.api_key || '';
+        // Refresh status and localized labels without replacing a draft.
+        if (!settingsEdits) {
+            $('manager-enable-toggle').checked = !!s.enabled;
+            $('manager-account-id').value = s.account_id || '';
+            $('manager-tunnel-id').value = s.tunnel_id || '';
+            $('manager-auth-mode').value = s.auth_mode === 'key' ? 'key' : 'token';
+            $('manager-api-email').value = s.api_email || '';
+            $('manager-api-token').value = s.api_token || '';
+            $('manager-api-key').value = s.api_key || '';
+        }
         $('manager-token-state').textContent = t(s.api_token_set ? 'api_token_configured' : 'api_token_not_saved');
         $('manager-key-state').textContent = t(s.api_key_set ? 'api_key_configured' : 'api_key_not_saved');
         updateManagerAuthMode();
         const selected = tunnelProfileByKey(tunnelManagerKey());
         renderTunnelManagerProfileSummary();
-        setManagerStatus(s.enabled ? 'ok' : 'disabled', t(s.enabled ? 'manager_status_ready_for_tunnel' : 'manager_status_disabled_for_tunnel', { name: tunnelDisplayName(selected) }));
+        const profile = { name: tunnelDisplayName(selected) };
+        if (!s.enabled) setManagerStatus('disabled', t('manager_status_disabled_for_tunnel', profile));
+        else if (!canLoadTunnelManagerDetails(s)) setManagerStatus('warn', t('manager_status_setup_for_tunnel', profile));
+        else setManagerStatus('ok', t('manager_status_ready_for_tunnel', profile));
         $('manager-account-help').textContent = t('account_id_help');
         $('manager-tunnel-help').textContent = t('tunnel_id_help');
         if (s.derived_from_token) {
@@ -248,6 +295,9 @@
 
     async function saveTunnelManagerSettings({ showFeedback = true } = {}) {
         const btn = $('manager-save-settings');
+        const edits = settingsEdits;
+        const key = tunnelManagerKey(), epoch = ++settingsEpoch;
+        const current = () => key === tunnelManagerKey() && epoch === settingsEpoch;
         if (showFeedback) setBusy(btn, true, t('saving'));
         const payload = {
             enabled: $('manager-enable-toggle').checked,
@@ -259,14 +309,14 @@
         };
         try {
             const data = await apiSend('/tunnel-manager/settings' + tunnelManagerQuery(), 'POST', payload);
-            state.tunnelManager.settings = data;
+            if (!current()) return;
+            if (edits === settingsEdits) settingsEdits = 0;
+            applyManagerSettings(data);
             state.tunnelManager.zonesLoaded = false;
-            renderTunnelManagerSettings(data);
             if (showFeedback) { toast.ok(t('manager_settings_saved')); flashField('manager-save-settings'); }
-            if (canLoadTunnelManagerDetails(data)) await refreshTunnelManagerDetails(true);
-            if (canLoadTunnelManagerZones(data)) await loadTunnelManagerZones(true);
-            else { state.tunnelManager.zones = []; renderTunnelManagerZones(); }
+            await refreshManagerRoutes();
         } catch (err) {
+            if (!current()) return;
             setManagerStatus('error', err.message);
             if (showFeedback) toast.err(t('manager_settings_save_failed') + ': ' + err.message);
         } finally { if (showFeedback) setBusy(btn, false); }
@@ -275,32 +325,19 @@
     function canLoadTunnelManagerZones(s = state.tunnelManager.settings) { return !!(s?.enabled && s?.account_id && (s?.api_token_set || s?.api_key_set)); }
     function canLoadTunnelManagerDetails(s = state.tunnelManager.settings) { return !!(s?.enabled && s?.account_id && s?.tunnel_id && (s?.api_token_set || s?.api_key_set)); }
 
-    async function refreshTunnelManagerDetails(silent = false) {
-        if (!canLoadTunnelManagerDetails()) return null;
-        try {
-            const data = await apiGet('/tunnel-manager/tunnel' + tunnelManagerQuery());
-            if (data.name) {
-                await window.cfui.fetchConfig?.();
-                renderTunnelManagerProfileSelector();
-            }
-            return data;
-        } catch (err) {
-            if (!silent) toast.err(err.message);
-            return null;
-        }
-    }
-
     async function loadTunnelManagerZones(silent = false) {
+        const settings = state.tunnelManager.settings;
         const btn = silent ? null : $('manager-refresh-zones');
         if (btn) setBusy(btn, true);
         try {
             if (!silent) setManagerStatus('loading', t('manager_status_loading_zones'));
             const data = await apiGet('/tunnel-manager/zones' + tunnelManagerQuery());
+            if (settings !== state.tunnelManager.settings) return;
             state.tunnelManager.zones = data.zones || [];
             state.tunnelManager.zonesLoaded = true;
             renderTunnelManagerZones();
             if (!silent) { setManagerStatus('ok', t('manager_status_zones_loaded')); toast.ok(t('manager_status_zones_loaded')); }
-        } catch (err) { if (!silent) { setManagerStatus('error', err.message); toast.err(t('zone_load_failed') + ': ' + err.message); } }
+        } catch (err) { if (!silent && settings === state.tunnelManager.settings) { setManagerStatus('error', err.message); toast.err(t('zone_load_failed') + ': ' + err.message); } }
         finally { if (btn) setBusy(btn, false); }
     }
 
@@ -332,22 +369,41 @@
         if (!manual) input.value = sel.value;
     }
 
+    // Freeze the displayed indexes as soon as the user begins editing or
+    // confirming a change, even if a background refresh is still in flight.
+    function freezeManagerSnapshot() {
+        configEpoch++;
+        if ($('manager-status').dataset.state === 'loading') setManagerStatus('ok', t('manager_status_loaded'));
+        setBusy($('manager-load-config'), false);
+    }
+
     async function loadTunnelManagerConfig(silent = false) {
         const key = tunnelManagerKey(), previous = state.tunnelManager.config;
+        if (previous && (writingConfig === previous || !$('manager-entry-dialog').hidden)) return null;
+        const epoch = ++configEpoch;
+        const settings = state.tunnelManager.settings;
+        const current = () => epoch === configEpoch && key === tunnelManagerKey() && settings === state.tunnelManager.settings;
         const btn = silent ? null : $('manager-load-config');
         if (btn) setBusy(btn, true);
         try {
             setManagerStatus('loading', t('manager_status_loading'));
             const data = await apiGet('/tunnel-manager/config' + tunnelManagerQuery());
-            if (key !== tunnelManagerKey() || previous !== state.tunnelManager.config) return null;
+            if (!current() || previous !== state.tunnelManager.config) return null;
             state.tunnelManager.config = data;
             renderTunnelManagerConfig(data);
-            if (data.tunnel_name) await window.cfui.fetchConfig?.();
+            if (data.tunnel_name && data.tunnel_name !== tunnelProfileByKey(key)?.name) await window.cfui.fetchConfig?.({ preserveDraft: true });
+            if (!current() || data !== state.tunnelManager.config) return null;
             setManagerStatus('ok', t('manager_status_loaded'));
             if (!silent) toast.ok(t('manager_config_loaded'));
             return data;
-        } catch (err) { setManagerStatus('error', err.message); if (!silent) toast.err(t('manager_config_load_failed') + ': ' + err.message); return null; }
-        finally { if (btn) setBusy(btn, false); }
+        } catch (err) {
+            if (current() && previous === state.tunnelManager.config) {
+                setManagerStatus('error', err.message);
+                if (!silent) toast.err(t('manager_config_load_failed') + ': ' + err.message);
+            }
+            return null;
+        }
+        finally { if (btn && !writingConfig) setBusy(btn, false); }
     }
 
     function renderTunnelManagerConfig(cfg) {
@@ -365,6 +421,8 @@
             : t('tunnel_label') + ' ' + (cfg.tunnel_id || $('manager-tunnel-id').value);
         const parts = [tunnelPart, t('version_label') + ' ' + (cfg.version || 0), (cfg.entries?.length || 0) + ' ' + t('rules_label')];
         parts.forEach((p, i) => { if (i > 0) { const sep = document.createElement('span'); sep.className = 'sep'; meta.appendChild(sep); } const span = document.createElement('span'); span.textContent = p; meta.appendChild(span); });
+        checkRows.clear();
+        routeRows.length = 0;
         renderSavedRoutes(cfg);
         const list = $('manager-rules-list');
         list.innerHTML = '';
@@ -372,7 +430,7 @@
         list.ondragover = null;
         list.ondrop = null;
         list.ondragend = null;
-        if (!cfg.entries?.length) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = t('no_ingress_rules'); list.appendChild(empty); renderRuleCheckSummary([]); return; }
+        if (!cfg.entries?.length) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = t('no_ingress_rules'); list.appendChild(empty); renderRuleCheckSummary([]); filterRoutes(); return; }
         const entries = cfg.entries || [];
         for (const entry of cfg.entries) {
             const catchAll = isCatchAllTunnelRule(entry, entries);
@@ -386,7 +444,11 @@
             }
             const handle = tunnelRuleDragHandle(catchAll);
             const body = tunnelRuleBody(entry);
-            if (!catchAll) body.appendChild(renderRuleChecks(entry));
+            if (!catchAll) {
+                const group = renderRuleChecks(entry);
+                checkRows.set(entry.index, { group, hostname: String(entry.hostname || '').trim().toLowerCase() });
+                body.appendChild(group);
+            }
             const actions = document.createElement('div'); actions.className = 'actions';
             if (!catchAll) {
                 const up = tunnelRuleMoveButton(t('tunnel_rule_move_up'), '↑', () => moveTunnelManagerEntry(entry.index, -1));
@@ -403,9 +465,11 @@
             if (!catchAll) actions.append(routeAction('disable', entry));
             actions.append(del);
             row.append(handle, body, actions); list.appendChild(row);
+            indexRoute(row, entry);
         }
         bindTunnelRuleDragSort(list);
         renderRuleCheckSummary(entries);
+        filterRoutes();
     }
 
     function tunnelRuleBody(entry) {
@@ -447,7 +511,36 @@
             actions.append(routeAction('forget', entry));
             row.append(body, actions);
             list.append(row);
+            indexRoute(row, entry, true);
         }
+    }
+
+    function indexRoute(row, entry, saved = false) {
+        const text = [entry.hostname, entry.path, entry.service, entry.comment].join(' ').toLowerCase();
+        routeRows.push({ row, text, saved });
+    }
+
+    // Filtering changes visibility only. Keep server indexes intact for edits
+    // and bulk checks, and never reorder a partial view of the priority list.
+    function filterRoutes() {
+        const query = $('manager-rule-search').value.trim().toLowerCase();
+        const list = $('manager-rules-list');
+        list.classList.toggle('is-filtered', !!query);
+        let count = 0, savedVisible = false;
+        for (const { row, text, saved } of routeRows) {
+            const match = !query || text.includes(query);
+            if (match) count++;
+            if (match && saved) savedVisible = true;
+            if (match === row.hidden) row.hidden = !match;
+            if (row.dataset.draggable && row.draggable === !!query) {
+                row.draggable = !query;
+                row.title = query ? '' : t('tunnel_rule_reorder_handle');
+            }
+        }
+        $('manager-saved-routes').hidden = !savedVisible;
+        const result = $('manager-rule-matches');
+        result.textContent = query ? t('route_matches', { count, total: routeRows.length }) : '';
+        result.hidden = !query;
     }
 
     function routeAction(action, entry) {
@@ -464,8 +557,8 @@
     }
 
     async function changeRouteState(action, entry, button) {
-        const cfg = state.tunnelManager.config, key = tunnelManagerKey();
-        const current = () => key === tunnelManagerKey() && cfg === state.tunnelManager.config;
+        const cfg = state.tunnelManager.config;
+        freezeManagerSnapshot();
         const route = `${entry.hostname || '*'} ${entry.path || '/'}`;
         const request = { action, tunnel_id: cfg.tunnel_id, version: cfg.version };
         if (action === 'disable') {
@@ -487,29 +580,45 @@
             })) return;
             request.id = entry.id;
         }
+        if (cfg !== state.tunnelManager.config) return;
+        await writeRoutes('/state', 'POST', request, {
+            button, success: { disable: 'route_disabled', enable: 'route_enabled', forget: 'route_forgotten' }[action],
+        });
+    }
+
+    // All writes refer to indexes in the displayed snapshot. A delayed read
+    // or a response for a previously selected profile must not replace it.
+    async function writeRoutes(path, method, body, { success, failure, button }) {
+        const cfg = state.tunnelManager.config, key = tunnelManagerKey();
         const panel = $('manager-config-panel'), reload = $('manager-load-config');
-        if (!current() || panel.inert || reload.disabled) return;
+        if (!cfg || writingConfig) return false;
+        const current = () => key === tunnelManagerKey() && cfg === state.tunnelManager.config;
+        freezeManagerSnapshot();
+        writingConfig = cfg;
         panel.inert = true;
         reload.disabled = true;
         setBusy(button, true);
         try {
-            const data = await apiSend('/tunnel-manager/entries/state' + tunnelManagerQuery(), 'POST', request);
-            if (!current()) return;
+            const data = await apiSend('/tunnel-manager/entries' + path + tunnelManagerQuery(), method, body);
+            if (!current()) return false;
             if (data.tunnel_id !== cfg.tunnel_id || !Array.isArray(data.entries)) throw new Error(t('route_unconfirmed'));
             data.tunnel_name ||= cfg.tunnel_name;
             state.tunnelManager.config = data;
             renderTunnelManagerConfig(data);
             if (data.warning) toast.warn(data.warning);
-            else toast.ok(t({ disable: 'route_disabled', enable: 'route_enabled', forget: 'route_forgotten' }[action]));
+            else toast.ok(t(success));
+            return true;
         } catch (err) {
-            if (!current()) return;
-            toast.err(err.message);
-            // A timeout is not proof of failure. Re-read instead of replaying a PUT.
-            if (!await loadTunnelManagerConfig(true) && current()) {
-                panel.hidden = true;
-                state.tunnelManager.config = null;
-            }
+            if (!current()) return false;
+            toast.err(failure ? t(failure) + ': ' + err.message : err.message);
+            if (path === '/state') {
+                // A timeout is not proof of failure. Re-read, never replay the PUT.
+                writingConfig = null;
+                if (!await loadTunnelManagerConfig(true) && current()) resetManagerRoutes();
+            } else if (path === '/reorder') renderTunnelManagerConfig(cfg);
+            return false;
         } finally {
+            writingConfig = null;
             panel.inert = false;
             reload.disabled = false;
             setBusy(button, false);
@@ -563,16 +672,23 @@
     function renderRuleCheckSummary(entries = state.tunnelManager.config?.entries || []) {
         const node = $('manager-check-summary');
         if (!node) return;
-        const publicEntries = entries.filter((entry) => String(entry.hostname || '').trim());
-        const checked = publicEntries.map((entry) => state.tunnelManager.checks?.[entry.index]).filter(Boolean);
-        const dnsOK = checked.filter((item) => item.dns?.status === 'ok').length;
-        const originOK = checked.filter((item) => item.origin?.status === 'ok').length;
-        const issues = checked.filter((item) => item.dns?.status !== 'ok' || !['ok', 'skipped'].includes(item.origin?.status)).length;
-        node.textContent = t('rule_check_summary', { checked: checked.length, total: publicEntries.length, dns: dnsOK, origin: originOK, issues });
-        node.dataset.state = issues ? 'warn' : (checked.length ? 'ok' : 'neutral');
+        const counts = { checked: 0, total: 0, dns: 0, origin: 0, issues: 0 };
+        for (const entry of entries) {
+            if (!String(entry.hostname || '').trim()) continue;
+            counts.total++;
+            const item = state.tunnelManager.checks[entry.index];
+            if (!item) continue;
+            counts.checked++;
+            if (item.dns?.status === 'ok') counts.dns++;
+            if (item.origin?.status === 'ok') counts.origin++;
+            if (item.dns?.status !== 'ok' || !['ok', 'skipped'].includes(item.origin?.status)) counts.issues++;
+        }
+        node.textContent = t('rule_check_summary', counts);
+        node.dataset.state = counts.issues ? 'warn' : (counts.checked ? 'ok' : 'neutral');
     }
 
     async function checkTunnelManagerRules(indexes, button) {
+        if (button.hasAttribute('aria-busy')) return;
         const requestedKey = tunnelManagerKey();
         const requestedSnapshot = tunnelManagerCheckSnapshot();
         const requestEpoch = ++ruleCheckEpoch;
@@ -580,7 +696,10 @@
             ? indexes
             : (state.tunnelManager.config?.entries || []).filter((entry) => String(entry.hostname || '').trim()).map((entry) => entry.index);
         for (const index of requestedIndexes) latestRuleCheckEpoch.set(`${requestedSnapshot}:${index}`, requestEpoch);
-        setBusy(button, true, t('rule_checking'));
+        if (indexes.length) {
+            button.setAttribute('aria-busy', 'true');
+            button.setAttribute('aria-disabled', 'true');
+        } else setBusy(button, true, t('rule_checking'));
         try {
             const data = await apiSend('/tunnel-manager/checks' + tunnelManagerQuery(), 'POST', { indexes: indexes || [] });
             const current = state.tunnelManager.config;
@@ -588,23 +707,36 @@
                 ? [requestedKey, String(data.tunnel_id || ''), String(data.version ?? '')].join(':')
                 : '';
             if (requestedKey !== tunnelManagerKey() || requestedSnapshot !== tunnelManagerCheckSnapshot() || responseSnapshot !== requestedSnapshot) return;
-            const currentEntries = new Map((current.entries || []).map((entry) => [entry.index, String(entry.hostname || '').trim().toLowerCase()]));
             for (const result of (data.results || [])) {
                 const epochKey = `${requestedSnapshot}:${result.index}`;
-                if (latestRuleCheckEpoch.get(epochKey) === requestEpoch && currentEntries.get(result.index) === String(result.hostname || '').trim().toLowerCase()) {
-                    state.tunnelManager.checks[result.index] = result;
-                }
+                const row = checkRows.get(result.index);
+                if (!row || latestRuleCheckEpoch.get(epochKey) !== requestEpoch || row.hostname !== String(result.hostname || '').trim().toLowerCase()) continue;
+                state.tunnelManager.checks[result.index] = result;
+                row.group.replaceChildren(ruleCheckBadge('dns', result.dns || {}), ruleCheckBadge('origin', result.origin || {}));
             }
-            renderTunnelManagerConfig(state.tunnelManager.config);
-            toast.ok(t('rule_check_complete'));
+            renderRuleCheckSummary();
+            if (!indexes.length) toast.ok(t('rule_check_complete'));
         } catch (err) {
-            toast.err(t('rule_check_failed') + ': ' + err.message);
+            if (requestedSnapshot === tunnelManagerCheckSnapshot()) toast.err(t('rule_check_failed') + ': ' + err.message);
         } finally {
-            setBusy(button, false);
+            if (indexes.length) {
+                button.removeAttribute('aria-busy');
+                button.removeAttribute('aria-disabled');
+            } else setBusy(button, false);
         }
     }
 
-    async function confirmDeleteEntry(entry) { const { confirm } = window.cfui; const ok = await confirm({ title: t('delete_rule_title'), message: t('delete_rule_message', { hostname: entry.hostname || t('catch_all_rule'), path: entry.path || '/' }), okText: t('delete') }); if (ok) await deleteTunnelManagerEntry(entry.index); }
+    async function confirmDeleteEntry(entry) {
+        const cfg = state.tunnelManager.config;
+        freezeManagerSnapshot();
+        const ok = await window.cfui.confirm({
+            title: t('delete_rule_title'), okText: t('delete'),
+            message: t('delete_rule_message', { hostname: entry.hostname || t('catch_all_rule'), path: entry.path || '/' }),
+        });
+        if (ok && cfg === state.tunnelManager.config) {
+            await writeRoutes(`/${entry.index}`, 'DELETE', undefined, { success: 'tunnel_rule_deleted', failure: 'tunnel_rule_delete_failed' });
+        }
+    }
 
     function isCatchAllTunnelRule(entry, entries = []) {
         const last = entries[entries.length - 1];
@@ -633,7 +765,7 @@
 
     function bindTunnelRuleDragSort(list) {
         list.ondragstart = (event) => {
-            if (event.target.closest('button')) {
+            if (list.classList.contains('is-filtered') || event.target.closest('button')) {
                 event.preventDefault();
                 return;
             }
@@ -681,6 +813,7 @@
 
     function openTunnelEntryDialog(entry = null) {
         const dialog = $('manager-entry-dialog'); if (!dialog) return;
+        freezeManagerSnapshot();
         if (entry) fillTunnelEntryForm(entry); else resetTunnelEntryForm();
         const editing = $('manager-entry-index').value !== '';
         $('manager-entry-dialog-title').textContent = t(editing ? 'edit_published_app_title' : 'published_app_title');
@@ -728,16 +861,14 @@
         const index = $('manager-entry-index').value;
         const entry = { hostname: buildHostname($('manager-entry-subdomain').value, $('manager-entry-domain').value), path: $('manager-entry-path').value.trim(), service: buildService($('manager-entry-service-type').value, $('manager-entry-service').value), comment: $('manager-entry-comment')?.value.trim() || '', no_tls_verify: $('manager-entry-no-tls').checked, http_host_header: $('manager-entry-http-host-header').value.trim(), origin_server_name: $('manager-entry-origin-server-name').value.trim() };
         if (!entry.service) { toast.err(t('service_required')); return; }
-        const btn = $('manager-entry-submit'); setBusy(btn, true);
-        const url = (index === '' ? '/tunnel-manager/entries' : `/tunnel-manager/entries/${index}`) + tunnelManagerQuery();
-        try { const data = await apiSend(url, index === '' ? 'POST' : 'PUT', entry); state.tunnelManager.config = data; renderTunnelManagerConfig(data); resetTunnelEntryForm(); window.cfui.closeDialog($('manager-entry-dialog')); toast.ok(t(index === '' ? 'tunnel_rule_added' : 'tunnel_rule_updated')); }
-        catch (err) { toast.err(t('tunnel_rule_save_failed') + ': ' + err.message); }
-        finally { setBusy(btn, false); }
-    }
-
-    async function deleteTunnelManagerEntry(index) {
-        try { const data = await apiSend(`/tunnel-manager/entries/${index}` + tunnelManagerQuery(), 'DELETE'); state.tunnelManager.config = data; renderTunnelManagerConfig(data); toast.ok(t('tunnel_rule_deleted')); }
-        catch (err) { toast.err(t('tunnel_rule_delete_failed') + ': ' + err.message); }
+        const added = index === '';
+        const saved = await writeRoutes(added ? '' : `/${index}`, added ? 'POST' : 'PUT', entry, {
+            button: $('manager-entry-submit'), success: added ? 'tunnel_rule_added' : 'tunnel_rule_updated', failure: 'tunnel_rule_save_failed',
+        });
+        if (saved) {
+            resetTunnelEntryForm();
+            window.cfui.closeDialog($('manager-entry-dialog'));
+        }
     }
 
     async function moveTunnelManagerEntry(index, delta) {
@@ -757,16 +888,8 @@
     }
 
     async function reorderTunnelManagerEntries(order) {
-        if (!Array.isArray(order) || !order.length) return;
-        try {
-            const data = await apiSend('/tunnel-manager/entries/reorder' + tunnelManagerQuery(), 'POST', { order });
-            state.tunnelManager.config = data;
-            renderTunnelManagerConfig(data);
-            toast.ok(t('tunnel_rule_reordered'));
-        } catch (err) {
-            toast.err(t('tunnel_rule_reorder_failed') + ': ' + err.message);
-            if (state.tunnelManager.config) renderTunnelManagerConfig(state.tunnelManager.config);
-        }
+        if (!order.length || $('manager-rule-search').value.trim()) return;
+        await writeRoutes('/reorder', 'POST', { order }, { success: 'tunnel_rule_reordered', failure: 'tunnel_rule_reorder_failed' });
     }
 
     async function verifyTokenPermissions() {
@@ -782,13 +905,16 @@
         const loading = document.createElement('span'); loading.className = 'pill'; loading.setAttribute('data-state', 'loading'); loading.textContent = t('verify_checking'); result.appendChild(loading);
         try {
             const data = await apiSend('/tunnel-manager/verify-token' + tunnelManagerQuery(), 'POST', payload);
+            if (!loading.isConnected || result.hidden) return;
             result.innerHTML = '';
             if (data.token_status === 'inactive' || data.token_status === 'revoked') { const s = document.createElement('span'); s.className = 'pill'; s.setAttribute('data-state', 'error'); s.textContent = t('verify_token_status') + ': ' + data.token_status; result.appendChild(s); return; }
             let hasUnknown = false;
             for (const p of (data.permissions || [])) { const status = p.status || (p.granted ? 'granted' : 'denied'); hasUnknown ||= p.required && status === 'unknown'; const s = document.createElement('span'); s.className = 'pill'; s.setAttribute('data-state', status === 'granted' ? 'ok' : (status === 'unknown' ? 'warn' : (p.required ? 'error' : 'warn'))); const dot = document.createElement('span'); dot.className = 'dot'; const txt = document.createElement('span'); const key = permissionLabelKeys[p.name]; txt.textContent = ' ' + (key ? t(key) : p.description) + (status === 'unknown' ? ` · ${t('verify_permission_unknown')}` : ''); s.append(dot, txt); result.appendChild(s); }
             const messageKey = data.valid ? 'verify_permissions_passed' : (hasUnknown ? 'verify_permissions_unverified' : 'verify_permissions_failed');
             toast[data.valid ? 'ok' : 'err'](t(messageKey));
-        } catch (err) { result.innerHTML = ''; const s = document.createElement('span'); s.className = 'pill'; s.setAttribute('data-state', 'error'); s.textContent = err.message; result.appendChild(s); toast.err(t('verify_failed') + ': ' + err.message); }
+        } catch (err) {
+            if (!loading.isConnected || result.hidden) return;
+            result.innerHTML = ''; const s = document.createElement('span'); s.className = 'pill'; s.setAttribute('data-state', 'error'); s.textContent = err.message; result.appendChild(s); toast.err(t('verify_failed') + ': ' + err.message); }
         finally { setBusy(btn, false); }
     }
 
@@ -890,7 +1016,12 @@
             $('ddns-bypass-proxy').checked = !cfg.use_proxy;
             renderDDNSRecords(cfg.records || []);
         }
-        setDDNSStatus(cfg.enabled ? 'ok' : 'disabled', t(cfg.enabled ? 'ddns_status_running' : 'ddns_status_disabled'));
+        renderDDNSAvailability(cfg);
+    }
+
+    function renderDDNSAvailability(cfg) {
+        if (!cfg.has_credentials) setDDNSStatus('warn', t('ddns_status_no_credentials'));
+        else setDDNSStatus(cfg.enabled ? 'ok' : 'disabled', t(cfg.enabled ? 'ddns_status_running' : 'ddns_status_disabled'));
     }
 
     async function fetchDDNSStatus() { try { const data = await apiGet('/ddns/status'); state.ddns.status = data; renderDDNSStatus(data); } catch { /* */ } }
@@ -1082,6 +1213,12 @@
        ==================================================================== */
 
     function wireServices() {
+        $('ddns-open-manager').addEventListener('click', () => {
+            if (window.cfui.activateTab('manager')) {
+                $('manager-settings').open = true;
+                $('manager-settings').querySelector('summary').focus();
+            }
+        });
         /* Features */
         $('feature-manager-toggle')?.addEventListener('change', (e) => saveFeature('tunnel_manager', e.target.checked));
         $('feature-ddns-toggle')?.addEventListener('change', (e) => saveFeature('ddns', e.target.checked));
@@ -1089,6 +1226,8 @@
         $('feature-s3-toggle')?.addEventListener('change', (e) => saveFeature('s3_webdav', e.target.checked));
 
         /* Manager */
+        $('manager-settings').addEventListener('input', () => { settingsEdits++; });
+        $('manager-rule-search')?.addEventListener('input', filterRoutes);
         $('manager-tunnel-select')?.addEventListener('change', onManagerTunnelChange);
         $('manager-auth-mode')?.addEventListener('change', updateManagerAuthMode);
         $('manager-save-settings')?.addEventListener('click', () => saveTunnelManagerSettings({ showFeedback: true }));
@@ -1122,15 +1261,8 @@
         /* Help popover dismiss on outside click */
         document.addEventListener('click', (e) => { window.cfui.$$('details.help-popover[open]').forEach((p) => { if (!p.contains(e.target)) p.removeAttribute('open'); }); });
 
-        /* Tab-change data refresh */
-        document.addEventListener('tabchange', (e) => {
-            const name = e.detail?.name;
-            if (name === 'manager' && state.features?.tunnel_manager) fetchTunnelManagerSettings();
-            else if (name === 'ddns' && state.features?.ddns) refreshDDNS();
-            else if (name === 's3') window.cfui.fetchS3Settings?.();
-        });
-
         document.addEventListener('localechange', () => {
+            if (state.ddns.config) renderDDNSAvailability(state.ddns.config);
             renderTunnelManagerProfileSelector();
             if (state.tunnelManager.settings) renderTunnelManagerSettings(state.tunnelManager.settings);
             if (state.tunnelManager.config) renderTunnelManagerConfig(state.tunnelManager.config);
@@ -1140,6 +1272,7 @@
     /* ---- Export ---- */
     const ns = window.cfui;
     ns.fetchFeatures = fetchFeatures;
+    ns.refreshTunnelManager = refreshTunnelManager;
     ns.saveFeature = saveFeature;
     ns.renderS3FeatureToggle = renderS3FeatureToggle;
     ns.fetchTunnelManagerSettings = fetchTunnelManagerSettings;

@@ -331,6 +331,9 @@ other = "準備完了"
 [manager_status_disabled]
 other = "無効"
 
+[manager_status_setup_for_tunnel]
+other = "要設定: {name}"
+
 [manager_status_ready_for_tunnel]
 other = "準備完了: {name}"
 
@@ -578,10 +581,10 @@ other = "ローカル Tunnel Token から自動的にデコードしました。
 other = "ローカル Tunnel Token からアカウント ID/トンネル ID をデコードできませんでした。手動または環境変数で指定してください。"
 
 [local_tunnel_tab]
-other = "トンネル設定"
+other = "トンネル"
 
 [remote_tunnel_tab]
-other = "リモートトンネル管理"
+other = "ルート"
 
 [manual_domain_option]
 other = "ドメインを手入力"
@@ -844,6 +847,9 @@ other = "不明"
 [ddns_status_running]
 other = "実行中"
 
+[ddns_status_no_credentials]
+other = "認証情報が必要"
+
 [ddns_status_disabled]
 other = "無効"
 
@@ -914,7 +920,7 @@ other = "IPv4 を自動検出"
 other = "IPv6 を自動検出"
 
 [features_tab]
-other = "機能設定"
+other = "設定"
 
 [features_title]
 other = "機能設定"
@@ -2460,3 +2466,18 @@ other = "接続プロトコル：{protocols}"
 
 [protocol_pending]
 other = "接続プロトコルを確認中"
+
+[oauth_connection_settings]
+other = "OAuth 設定と権限"
+
+[route_search]
+other = "ドメイン、パス、サービス、メモを検索"
+
+[route_matches]
+other = "{total} 件中 {count} 件（無効なルートを含む）。並べ替えるには検索をクリアしてください。"
+
+[local_sections]
+other = "ローカルツール"
+
+[oauth_resource_loading]
+other = "リソースを読み込み中…"
