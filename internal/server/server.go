@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"cfui/internal/cfaccount"
 	"cfui/internal/cfoauth"
 	"cfui/internal/cloudflared"
@@ -28,8 +27,6 @@ import (
 	"time"
 
 	"cfui/version"
-
-	"github.com/BurntSushi/toml"
 )
 
 // API Response structures for type safety
@@ -107,6 +104,7 @@ type Server struct {
 	authConfirmLimit *loginLimiter
 	assets           embed.FS
 	locales          fs.FS
+	translations     localeCache
 
 	backupHooks configBackupRuntimeHooks
 
@@ -343,42 +341,10 @@ func (s *Server) GetHandler() http.Handler {
 		logger.Sugar.Errorf("Failed to create sub filesystem: %v", err)
 		panic(err)
 	}
-	indexHandler := serveEmbeddedIndex(fsys)
-	mux.HandleFunc("/cloudflare", indexHandler)
-	mux.HandleFunc("/cloudflare/", indexHandler)
-	mux.HandleFunc("/local", indexHandler)
-	mux.HandleFunc("/local/", indexHandler)
 	mux.Handle("/", s.staticHandler(fsys))
 
 	// Apply middleware chain: logging -> panic recovery -> handler
 	return ChainMiddleware(mux, LoggingMiddleware, PanicRecoveryMiddleware, s.localAuthMiddleware)
-}
-
-func serveEmbeddedIndex(fsys fs.FS) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		index, err := fs.ReadFile(fsys, "index.html")
-		if err != nil {
-			logger.Sugar.Errorf("Failed to read embedded index.html: %v", err)
-			http.NotFound(w, r)
-			return
-		}
-		http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(index))
-	}
-}
-
-func (s *Server) staticHandler(fsys fs.FS) http.Handler {
-	fileServer := http.FileServer(http.FS(fsys))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" && s.effectiveRunMode().DefaultWorkspace() == "cloudflare" {
-			http.Redirect(w, r, "/cloudflare", http.StatusFound)
-			return
-		}
-		fileServer.ServeHTTP(w, r)
-	})
 }
 
 func (s *Server) handleMCPStatus(w http.ResponseWriter, r *http.Request) {
@@ -1191,7 +1157,17 @@ func statusResponseFrom(st cloudflared.Status) StatusResponse {
 func (s *Server) handleTunnels(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, s.tunnelsResponse(s.cfgMgr.Get()))
+		resp := s.tunnelsResponse(s.cfgMgr.Get())
+		w.Header().Set("Cache-Control", "no-store")
+		if r.URL.Query().Get("view") == "status" {
+			// Frequent polls need live state, never profile settings or credentials.
+			writeJSON(w, struct {
+				ActiveTunnelKey string                    `json:"active_tunnel_key"`
+				Statuses        map[string]StatusResponse `json:"statuses"`
+			}{resp.ActiveTunnelKey, resp.Statuses})
+			return
+		}
+		writeJSON(w, resp)
 	case http.MethodPost:
 		var req config.TunnelProfileConfig
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -1431,75 +1407,6 @@ func (s *Server) handleControlFor(w http.ResponseWriter, r *http.Request, key st
 	w.WriteHeader(http.StatusOK)
 	if encodeErr := json.NewEncoder(w).Encode(resp); encodeErr != nil {
 		logger.Sugar.Errorf("Failed to encode control response: %v", encodeErr)
-	}
-}
-
-func (s *Server) handleI18n(w http.ResponseWriter, r *http.Request) {
-	// Extract language from path: /api/i18n/en -> "en"
-	lang := r.URL.Path[len("/api/i18n/"):]
-	if lang == "" {
-		lang = "en"
-	}
-	if !isValidLangCode(lang) {
-		http.Error(w, "Language not found", http.StatusNotFound)
-		return
-	}
-
-	simple := make(map[string]string)
-	loaded := false
-	loadFile := func(filePath string) error {
-		data, err := fs.ReadFile(s.locales, filePath)
-		if err != nil {
-			return err
-		}
-		var translations map[string]map[string]string
-		if err := toml.Unmarshal(data, &translations); err != nil {
-			return fmt.Errorf("failed to parse %s: %w", filePath, err)
-		}
-		for key, value := range translations {
-			if other, ok := value["other"]; ok {
-				simple[key] = other
-			}
-		}
-		loaded = true
-		return nil
-	}
-
-	// Keep the legacy single-file locale, then overlay split files.
-	legacyPath := "locales/" + lang + ".toml"
-	if err := loadFile(legacyPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		logger.Sugar.Errorf("Failed to parse translations for %s: %v", lang, err)
-		http.Error(w, "Failed to parse translations", http.StatusInternalServerError)
-		return
-	}
-	dirPath := "locales/" + lang
-	if entries, err := fs.ReadDir(s.locales, dirPath); err == nil {
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".toml") {
-				continue
-			}
-			if err := loadFile(dirPath + "/" + entry.Name()); err != nil {
-				logger.Sugar.Errorf("Failed to parse translations for %s: %v", lang, err)
-				http.Error(w, "Failed to parse translations", http.StatusInternalServerError)
-				return
-			}
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		logger.Sugar.Errorf("Failed to read translation directory for %s: %v", lang, err)
-		http.Error(w, "Failed to parse translations", http.StatusInternalServerError)
-		return
-	}
-
-	if !loaded {
-		logger.Sugar.Warnf("Language file not found: %s (requested by %s)", lang, r.RemoteAddr)
-		http.Error(w, "Language not found", http.StatusNotFound)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	if encodeErr := json.NewEncoder(w).Encode(simple); encodeErr != nil {
-		logger.Sugar.Errorf("Failed to encode i18n response for %s: %v", lang, encodeErr)
-		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
 	}
 }
 
